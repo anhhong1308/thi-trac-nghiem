@@ -1,28 +1,31 @@
 
 <?php
 
+use App\Http\Controllers\Admin\TeacherRegistrationController;
 use App\Http\Controllers\Teacher\ChapterController;
+use App\Http\Controllers\Teacher\MajorRegistrationController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Admin\SubjectController;
 use App\Http\Controllers\Admin\MajorController;
 use App\Http\Controllers\Teacher\QuestionController;
 use App\Http\Controllers\Teacher\QuestionImportController;
-use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
 // ==========================================
-// TRANG CHỦ
+// TRANG CHỦ - HIỂN THỊ LOGIN EDUExam
 // ==========================================
 Route::get('/', function () {
-    return Inertia::render('Welcome', [
-        'canLogin' => Route::has('login'),
-        'canRegister' => Route::has('register'),
-        'laravelVersion' => Application::VERSION,
-        'phpVersion' => PHP_VERSION,
+    if (auth()->check()) {
+        return redirect()->route('dashboard');
+    }
+
+    return Inertia::render('Auth/Login', [
+        'canResetPassword' => Route::has('password.request'),
+        'status' => session('status'),
     ]);
-});
+})->name('home');
 
 // ==========================================
 // ĐIỀU HƯỚNG NGƯỜI DÙNG THEO VAI TRÒ
@@ -90,6 +93,41 @@ Route::middleware(['auth', 'verified', 'role:admin'])
         // Quản lý chuyên ngành
         Route::resource('majors', MajorController::class)
             ->except(['create', 'edit', 'show']);
+
+        // ==========================================
+        // DUYỆT ĐĂNG KÝ CHUYÊN NGÀNH VÀ MÔN HỌC
+        // CỦA GIẢNG VIÊN
+        // ==========================================
+
+        // Danh sách đăng ký
+        Route::get(
+            '/teacher-registrations',
+            [TeacherRegistrationController::class, 'index']
+        )->name('teacher-registrations.index');
+
+        // Duyệt đăng ký chuyên ngành
+        Route::patch(
+            '/teacher-registrations/majors/{id}/approve',
+            [TeacherRegistrationController::class, 'approveMajor']
+        )->name('teacher-registrations.majors.approve');
+
+        // Từ chối đăng ký chuyên ngành
+        Route::patch(
+            '/teacher-registrations/majors/{id}/reject',
+            [TeacherRegistrationController::class, 'rejectMajor']
+        )->name('teacher-registrations.majors.reject');
+
+        // Duyệt đăng ký môn học
+        Route::patch(
+            '/teacher-registrations/subjects/{id}/approve',
+            [TeacherRegistrationController::class, 'approveSubject']
+        )->name('teacher-registrations.subjects.approve');
+
+        // Từ chối đăng ký môn học
+        Route::patch(
+            '/teacher-registrations/subjects/{id}/reject',
+            [TeacherRegistrationController::class, 'rejectSubject']
+        )->name('teacher-registrations.subjects.reject');
     });
 
 // ==========================================
@@ -104,6 +142,23 @@ Route::middleware(['auth', 'verified', 'role:teacher'])
         Route::get('/', function () {
             return Inertia::render('Teacher/Dashboard');
         })->name('dashboard');
+
+        // Đăng ký chuyên ngành
+        Route::get(
+            '/major-registration',
+            [MajorRegistrationController::class, 'index']
+        )->name('major-registration.index');
+
+        Route::post(
+            '/major-registration',
+            [MajorRegistrationController::class, 'store']
+        )->name('major-registration.store');
+
+        // Đăng ký môn học
+        Route::post(
+            '/major-registration/subjects',
+            [MajorRegistrationController::class, 'storeSubject']
+        )->name('major-registration.subjects.store');
 
         // Quản lý chương
         Route::resource('chapters', ChapterController::class)

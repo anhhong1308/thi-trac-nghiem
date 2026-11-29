@@ -33,4 +33,18 @@ class Subject extends Model
     {
         return $this->belongsToMany(Major::class);
     }
+
+    // Các giảng viên đăng ký môn học
+    public function teachers(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'subject_teacher')
+            ->withPivot([
+                'major_id',
+                'status',
+                'reviewed_by',
+                'reviewed_at',
+                'rejection_reason',
+            ])
+            ->withTimestamps();
+    }
 }

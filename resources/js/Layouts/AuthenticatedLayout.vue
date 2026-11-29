@@ -1,198 +1,318 @@
-<script setup>
-import { ref } from 'vue';
-import ApplicationLogo from '@/Components/ApplicationLogo.vue';
-import Dropdown from '@/Components/Dropdown.vue';
-import DropdownLink from '@/Components/DropdownLink.vue';
-import NavLink from '@/Components/NavLink.vue';
-import ResponsiveNavLink from '@/Components/ResponsiveNavLink.vue';
-import { Link } from '@inertiajs/vue3';
 
+<script setup>
+import { ref, computed } from 'vue';
+import { Link, usePage } from '@inertiajs/vue3';
+
+const page = usePage();
 const showingNavigationDropdown = ref(false);
+
+const user = computed(() => page.props.auth?.user || {});
+const role = computed(() => user.value.role);
+
+const roleName = computed(() => ({
+    admin: 'Quản trị viên',
+    teacher: 'Giảng viên',
+    student: 'Sinh viên',
+}[role.value] || 'Người dùng'));
+
+// Trang tổng quan theo vai trò
+const dashboardRoute = computed(() => {
+    if (role.value === 'admin') return 'admin.dashboard';
+    if (role.value === 'teacher') return 'teacher.dashboard';
+    return 'student.dashboard';
+});
+
+const menuGroups = computed(() => {
+    if (role.value === 'admin') {
+        return [
+            {
+                title: 'TỔNG QUAN',
+                items: [
+                    { label: 'Tổng quan', icon: '⌂', route: 'admin.dashboard', color: 'blue' },
+                ],
+            },
+            {
+                title: 'QUẢN LÝ HỆ THỐNG',
+                items: [
+                    { label: 'Tài khoản', icon: '♙', route: 'admin.users.index', color: 'pink' },
+                    { label: 'Chuyên ngành', icon: '▦', route: 'admin.majors.index', color: 'purple' },
+                    { label: 'Môn học', icon: '▤', route: 'admin.subjects.index', color: 'green' },
+                ],
+            },
+        ];
+    }
+
+    if (role.value === 'teacher') {
+        return [
+            {
+                title: 'KHÔNG GIAN GIẢNG DẠY',
+                items: [
+                    { label: 'Tổng quan', icon: '⌂', route: 'teacher.dashboard', color: 'blue' },
+                    { label: 'Đăng ký chuyên ngành', icon: '▦', route: 'teacher.major-registration.index', color: 'purple' },
+                    { label: 'Quản lý chương', icon: '▤', route: 'teacher.chapters.index', color: 'green' },
+                    { label: 'Ngân hàng câu hỏi', icon: '☷', route: 'teacher.questions.index', color: 'orange' },
+                    { label: 'Nhập câu hỏi Excel', icon: '⇧', route: 'teacher.questions.import', color: 'pink' },
+                ],
+            },
+        ];
+    }
+
+    return [
+        {
+            title: 'KHÔNG GIAN HỌC TẬP',
+            items: [
+                { label: 'Tổng quan', icon: '⌂', route: 'student.dashboard', color: 'blue' },
+            ],
+        },
+    ];
+});
+
+const isActive = (routeName) => route().current(routeName);
+const canVisit = (routeName) => route().has(routeName);
 </script>
 
 <template>
-    <div>
-        <div class="min-h-screen bg-gray-100">
-            <nav
-                class="border-b border-gray-100 bg-white"
-            >
-                <!-- Primary Navigation Menu -->
-                <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-                    <div class="flex h-16 justify-between">
-                        <div class="flex">
-                            <!-- Logo -->
-                            <div class="flex shrink-0 items-center">
-                                <Link :href="route('dashboard')">
-                                    <ApplicationLogo
-                                        class="block h-9 w-auto fill-current text-gray-800"
-                                    />
+    <div class="min-h-screen bg-[#F7F8FC] text-slate-700">
+        <div class="flex min-h-screen">
+
+            <!-- Sidebar desktop -->
+            <aside class="hidden w-[260px] shrink-0 border-r border-slate-100 bg-white lg:flex lg:flex-col">
+
+                <!-- Logo: bấm để về Dashboard -->
+                <div class="flex h-[82px] items-center gap-3 border-b border-slate-100 px-6">
+                    <Link
+                        :href="route(dashboardRoute)"
+                        class="flex items-center gap-3 rounded-xl transition hover:opacity-80"
+                        title="Quay về trang tổng quan"
+                    >
+                        <div class="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-400 to-violet-400 text-xl font-bold text-white shadow-lg shadow-blue-100">
+                            E
+                        </div>
+
+                        <div>
+                            <h1 class="text-lg font-extrabold tracking-tight text-slate-800">
+                                Exam<span class="text-blue-500">Portal</span>
+                            </h1>
+                            <p class="text-[10px] font-semibold uppercase tracking-[2px] text-slate-400">
+                                Online Examination
+                            </p>
+                        </div>
+                    </Link>
+                </div>
+
+                <!-- User information -->
+                <div class="border-b border-slate-100 px-5 py-5">
+                    <div class="flex items-center gap-3 rounded-2xl bg-gradient-to-r from-blue-50 to-purple-50 p-3">
+                        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-lg font-bold text-blue-500 shadow-sm">
+                            {{ user.name?.charAt(0)?.toUpperCase() || 'U' }}
+                        </div>
+
+                        <div class="min-w-0">
+                            <p class="truncate text-sm font-bold text-slate-800">
+                                {{ user.name }}
+                            </p>
+                            <p class="mt-0.5 text-xs text-slate-500">
+                                {{ roleName }}
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Sidebar menu -->
+                <nav class="flex-1 space-y-7 overflow-y-auto px-4 py-6">
+                    <div v-for="group in menuGroups" :key="group.title">
+                        <p class="mb-3 px-3 text-[10px] font-extrabold tracking-[1.5px] text-slate-400">
+                            {{ group.title }}
+                        </p>
+
+                        <div class="space-y-1.5">
+                            <template v-for="item in group.items" :key="item.route">
+                                <Link
+                                    v-if="canVisit(item.route)"
+                                    :href="route(item.route)"
+                                    class="group flex items-center gap-3 rounded-xl px-3 py-3 text-[13px] font-semibold transition-all duration-200"
+                                    :class="isActive(item.route)
+                                        ? 'bg-blue-50 text-blue-600 shadow-sm'
+                                        : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'"
+                                >
+                                    <span
+                                        class="flex h-9 w-9 items-center justify-center rounded-xl text-lg transition"
+                                        :class="{
+                                            'bg-blue-100 text-blue-600': item.color === 'blue',
+                                            'bg-pink-100 text-pink-600': item.color === 'pink',
+                                            'bg-purple-100 text-purple-600': item.color === 'purple',
+                                            'bg-green-100 text-green-600': item.color === 'green',
+                                            'bg-orange-100 text-orange-600': item.color === 'orange',
+                                        }"
+                                    >
+                                        {{ item.icon }}
+                                    </span>
+
+                                    {{ item.label }}
+
+                                    <span
+                                        v-if="isActive(item.route)"
+                                        class="ml-auto h-2 w-2 rounded-full bg-blue-500"
+                                    ></span>
                                 </Link>
-                            </div>
-
-                            <!-- Navigation Links -->
-                            <div
-                                class="hidden space-x-8 sm:-my-px sm:ms-10 sm:flex"
-                            >
-                                <NavLink
-                                    :href="route('dashboard')"
-                                    :active="route().current('dashboard')"
-                                >
-                                    Dashboard
-                                </NavLink>
-                            </div>
+                            </template>
                         </div>
+                    </div>
+                </nav>
 
-                        <div class="hidden sm:ms-6 sm:flex sm:items-center">
-                            <!-- Settings Dropdown -->
-                            <div class="relative ms-3">
-                                <Dropdown align="right" width="48">
-                                    <template #trigger>
-                                        <span class="inline-flex rounded-md">
-                                            <button
-                                                type="button"
-                                                class="inline-flex items-center rounded-md border border-transparent bg-white px-3 py-2 text-sm font-medium leading-4 text-gray-500 transition duration-150 ease-in-out hover:text-gray-700 focus:outline-none"
-                                            >
-                                                {{ $page.props.auth.user.name }}
+                <!-- Sidebar footer -->
+                <div class="border-t border-slate-100 p-4">
+                    <div class="rounded-2xl bg-gradient-to-br from-blue-50 via-purple-50 to-pink-50 p-4">
+                        <p class="text-xs font-bold text-slate-700">ExamPortal</p>
+                        <p class="mt-1 text-[11px] leading-relaxed text-slate-500">
+                            Hệ thống thi trắc nghiệm trực tuyến
+                        </p>
+                    </div>
+                </div>
+            </aside>
 
-                                                <svg
-                                                    class="-me-0.5 ms-2 h-4 w-4"
-                                                    xmlns="http://www.w3.org/2000/svg"
-                                                    viewBox="0 0 20 20"
-                                                    fill="currentColor"
-                                                >
-                                                    <path
-                                                        fill-rule="evenodd"
-                                                        d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z"
-                                                        clip-rule="evenodd"
-                                                    />
-                                                </svg>
-                                            </button>
-                                        </span>
-                                    </template>
+            <!-- Main content -->
+            <div class="flex min-w-0 flex-1 flex-col">
 
-                                    <template #content>
-                                        <DropdownLink
-                                            :href="route('profile.edit')"
-                                        >
-                                            Profile
-                                        </DropdownLink>
-                                        <DropdownLink
-                                            :href="route('logout')"
-                                            method="post"
-                                            as="button"
-                                        >
-                                            Log Out
-                                        </DropdownLink>
-                                    </template>
-                                </Dropdown>
-                            </div>
+                <!-- Topbar -->
+                <header class="sticky top-0 z-30 flex min-h-[82px] items-center justify-between border-b border-slate-100 bg-white/90 px-4 py-3 backdrop-blur-xl sm:px-8">
+                    <div class="flex items-center gap-3">
+                        <button
+                            type="button"
+                            @click="showingNavigationDropdown = !showingNavigationDropdown"
+                            class="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-xl text-blue-600 lg:hidden"
+                        >
+                            ☰
+                        </button>
+
+                        <div>
+                            <p class="text-xs font-medium text-slate-400">
+                                Xin chào, chúc bạn một ngày tốt lành!
+                            </p>
+                            <h2 class="text-base font-extrabold text-slate-800 sm:text-lg">
+                                {{ roleName }}
+                            </h2>
                         </div>
+                    </div>
 
-                        <!-- Hamburger -->
-                        <div class="-me-2 flex items-center sm:hidden">
+                    <div class="flex items-center gap-2 sm:gap-4">
+
+                        <!-- ExamPortal trên thanh trên cùng cũng bấm được -->
+                        <Link
+                            :href="route(dashboardRoute)"
+                            class="hidden rounded-xl bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-500 transition hover:bg-blue-50 hover:text-blue-600 sm:block"
+                            title="Quay về trang tổng quan"
+                        >
+                            ✨ ExamPortal
+                        </Link>
+
+                        <div class="relative">
                             <button
-                                @click="
-                                    showingNavigationDropdown =
-                                        !showingNavigationDropdown
-                                "
-                                class="inline-flex items-center justify-center rounded-md p-2 text-gray-400 transition duration-150 ease-in-out hover:bg-gray-100 hover:text-gray-500 focus:bg-gray-100 focus:text-gray-500 focus:outline-none"
+                                type="button"
+                                class="flex h-10 w-10 items-center justify-center rounded-xl bg-pink-50 text-lg text-pink-500"
+                                title="Thông báo"
                             >
-                                <svg
-                                    class="h-6 w-6"
-                                    stroke="currentColor"
-                                    fill="none"
-                                    viewBox="0 0 24 24"
-                                >
-                                    <path
-                                        :class="{
-                                            hidden: showingNavigationDropdown,
-                                            'inline-flex':
-                                                !showingNavigationDropdown,
-                                        }"
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        stroke-width="2"
-                                        d="M4 6h16M4 12h16M4 18h16"
-                                    />
-                                    <path
-                                        :class="{
-                                            hidden: !showingNavigationDropdown,
-                                            'inline-flex':
-                                                showingNavigationDropdown,
-                                        }"
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        stroke-width="2"
-                                        d="M6 18L18 6M6 6l12 12"
-                                    />
-                                </svg>
+                                ♡
                             </button>
                         </div>
-                    </div>
-                </div>
 
-                <!-- Responsive Navigation Menu -->
-                <div
-                    :class="{
-                        block: showingNavigationDropdown,
-                        hidden: !showingNavigationDropdown,
-                    }"
-                    class="sm:hidden"
-                >
-                    <div class="space-y-1 pb-3 pt-2">
-                        <ResponsiveNavLink
-                            :href="route('dashboard')"
-                            :active="route().current('dashboard')"
+                        <div class="hidden h-9 w-px bg-slate-100 sm:block"></div>
+
+                        <!-- User information -->
+                        <div class="hidden items-center gap-2 sm:flex">
+                            <div class="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-blue-300 to-purple-300 font-bold text-white shadow-sm">
+                                {{ user.name?.charAt(0)?.toUpperCase() || 'U' }}
+                            </div>
+
+                            <div>
+                                <p class="max-w-[130px] truncate text-xs font-bold text-slate-700">
+                                    {{ user.name }}
+                                </p>
+                                <p class="text-[11px] text-slate-400">
+                                    {{ roleName }}
+                                </p>
+                            </div>
+                        </div>
+
+                        <!-- Logout -->
+                        <Link
+                            :href="route('logout')"
+                            method="post"
+                            as="button"
+                            class="flex items-center gap-2 rounded-xl bg-rose-50 px-3 py-2.5 text-xs font-bold text-rose-500 transition hover:bg-rose-100 hover:text-rose-700 sm:px-4"
+                            title="Đăng xuất tài khoản"
                         >
-                            Dashboard
-                        </ResponsiveNavLink>
+                            <span class="text-base">↪</span>
+                            <span class="hidden sm:inline">Đăng xuất</span>
+                        </Link>
                     </div>
+                </header>
 
-                    <!-- Responsive Settings Options -->
-                    <div
-                        class="border-t border-gray-200 pb-1 pt-4"
+                <!-- Mobile navigation -->
+                <div
+                    v-if="showingNavigationDropdown"
+                    class="border-b border-slate-100 bg-white px-4 py-4 shadow-lg lg:hidden"
+                >
+                    <!-- Logo mobile -->
+                    <Link
+                        :href="route(dashboardRoute)"
+                        @click="showingNavigationDropdown = false"
+                        class="mb-4 flex items-center gap-2 rounded-xl bg-blue-50 p-3 font-bold text-blue-600"
                     >
-                        <div class="px-4">
-                            <div
-                                class="text-base font-medium text-gray-800"
-                            >
-                                {{ $page.props.auth.user.name }}
-                            </div>
-                            <div class="text-sm font-medium text-gray-500">
-                                {{ $page.props.auth.user.email }}
-                            </div>
-                        </div>
+                        <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-400 to-violet-400 text-white">
+                            E
+                        </span>
+                        ExamPortal
+                    </Link>
 
-                        <div class="mt-3 space-y-1">
-                            <ResponsiveNavLink :href="route('profile.edit')">
-                                Profile
-                            </ResponsiveNavLink>
-                            <ResponsiveNavLink
-                                :href="route('logout')"
-                                method="post"
-                                as="button"
-                            >
-                                Log Out
-                            </ResponsiveNavLink>
-                        </div>
+                    <div v-for="group in menuGroups" :key="group.title" class="mb-4">
+                        <p class="mb-2 text-[10px] font-bold tracking-widest text-slate-400">
+                            {{ group.title }}
+                        </p>
+
+                        <Link
+                            v-for="item in group.items"
+                            v-show="canVisit(item.route)"
+                            :key="item.route"
+                            :href="route(item.route)"
+                            @click="showingNavigationDropdown = false"
+                            class="block rounded-xl px-4 py-3 text-sm font-semibold"
+                            :class="isActive(item.route)
+                                ? 'bg-blue-50 text-blue-600'
+                                : 'text-slate-600'"
+                        >
+                            {{ item.icon }} &nbsp; {{ item.label }}
+                        </Link>
+                    </div>
+
+                    <!-- Logout mobile -->
+                    <Link
+                        :href="route('logout')"
+                        method="post"
+                        as="button"
+                        class="w-full rounded-xl bg-rose-50 px-4 py-3 text-left text-sm font-bold text-rose-600"
+                    >
+                        ↪ Đăng xuất
+                    </Link>
+                </div>
+
+                <!-- Page heading -->
+                <div v-if="$slots.header" class="px-4 pt-7 sm:px-8">
+                    <div class="rounded-2xl border border-white bg-white px-5 py-5 shadow-sm sm:px-7">
+                        <slot name="header" />
                     </div>
                 </div>
-            </nav>
 
-            <!-- Page Heading -->
-            <header
-                class="bg-white shadow"
-                v-if="$slots.header"
-            >
-                <div class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-                    <slot name="header" />
-                </div>
-            </header>
+                <!-- Page content -->
+                <main class="flex-1 px-4 py-6 sm:px-8 sm:py-8">
+                    <slot />
+                </main>
 
-            <!-- Page Content -->
-            <main>
-                <slot />
-            </main>
+                <!-- Footer -->
+                <footer class="border-t border-slate-100 bg-white px-6 py-5 text-center text-xs text-slate-400">
+                    © {{ new Date().getFullYear() }} ExamPortal · Hệ thống thi trắc nghiệm trực tuyến
+                </footer>
+            </div>
         </div>
     </div>
 </template>

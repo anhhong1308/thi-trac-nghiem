@@ -16,6 +16,24 @@
 - DB Port: `3306`
 - GitHub: https://github.com/anhhong1308/thi-trac-nghiem
 - Branch: `master`
+## Tài khoản thử nghiệm
+
+Dùng chung mật khẩu: `12345678`
+
+| Tài khoản | Vai trò | Mật khẩu |
+|---|---|---|
+| `vanbinh@ued.com` | Sinh viên | `12345678` |
+| `admin@test.com` | Admin | `12345678` |
+| `teacher@test.com` | Giảng viên | `12345678` |
+| `admin@test.com` | Admin thử nghiệm | `12345678` |
+| `vankhagiangvien@ued.com` | Giảng viên | ` 12345678` |
+
+**Lưu ý khi kiểm thử:**
+- Sử dụng các tài khoản trên để kiểm tra chức năng theo từng vai trò.
+- Không sử dụng tài khoản thử nghiệm cho môi trường thực tế.
+- Không đưa mật khẩu thật hoặc thông tin đăng nhập nhạy cảm lên GitHub công khai.
+- Nếu tài khoản không đăng nhập được, kiểm tra lại email, vai trò và trạng thái tài khoản trong bảng `users` của database.
+
 
 ## 2. Cách chạy project
 

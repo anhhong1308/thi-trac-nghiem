@@ -6,6 +6,7 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
 class User extends Authenticatable
 {
@@ -31,5 +32,32 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
         ];
+    }
+
+    // Các chuyên ngành giảng viên đăng ký
+    public function majors(): BelongsToMany
+    {
+        return $this->belongsToMany(Major::class, 'teacher_major')
+            ->withPivot([
+                'status',
+                'reviewed_by',
+                'reviewed_at',
+                'rejection_reason',
+            ])
+            ->withTimestamps();
+    }
+
+    // Các môn học giảng viên đăng ký
+    public function subjects(): BelongsToMany
+    {
+        return $this->belongsToMany(Subject::class, 'subject_teacher')
+            ->withPivot([
+                'major_id',
+                'status',
+                'reviewed_by',
+                'reviewed_at',
+                'rejection_reason',
+            ])
+            ->withTimestamps();
     }
 }

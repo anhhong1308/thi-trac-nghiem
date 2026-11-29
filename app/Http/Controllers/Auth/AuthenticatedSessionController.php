@@ -47,6 +47,7 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerateToken();
 
-        return redirect('/');
+        // Sau khi đăng xuất, quay về trang đăng nhập.
+        return redirect()->route('login');
     }
 }

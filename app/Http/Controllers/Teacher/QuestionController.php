@@ -10,21 +10,54 @@ use App\Models\BloomLevel;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 
 class QuestionController extends Controller
 {
     /**
+     * Lấy danh sách môn học đã được Admin duyệt cho giảng viên.
+     */
+    private function approvedSubjectIds()
+    {
+        return DB::table('subject_teacher')
+            ->where('user_id', Auth::id())
+            ->where('status', 'approved')
+            ->select('subject_id');
+    }
+
+    /**
+     * Kiểm tra quyền truy cập câu hỏi theo môn học.
+     */
+    private function ensureQuestionAccess(Question $question): void
+    {
+        $hasAccess = DB::table('subject_teacher')
+            ->where('user_id', Auth::id())
+            ->where('subject_id', $question->subject_id)
+            ->where('status', 'approved')
+            ->exists();
+
+        abort_unless(
+            $hasAccess,
+            403,
+            'Bạn không có quyền quản lý câu hỏi của môn học này.'
+        );
+    }
+
+    /**
      * Danh sách câu hỏi.
      */
     public function index()
     {
+        $approvedSubjectIds = $this->approvedSubjectIds();
+
         $questions = Question::with([
             'subject',
             'chapter',
             'bloomLevel',
             'options',
         ])
+            ->whereIn('subject_id', $approvedSubjectIds)
             ->latest()
             ->paginate(10);
 
@@ -41,9 +74,19 @@ class QuestionController extends Controller
      */
     public function create()
     {
+        $approvedSubjectIds = $this->approvedSubjectIds();
+
         return inertia('Teacher/Questions/Create', [
-            'subjects' => Subject::where('is_active', true)->get(),
-            'chapters' => Chapter::where('is_active', true)->get(),
+            'subjects' => Subject::where('is_active', true)
+                ->whereIn('id', $approvedSubjectIds)
+                ->orderBy('name')
+                ->get(),
+
+            'chapters' => Chapter::where('is_active', true)
+                ->whereIn('subject_id', $approvedSubjectIds)
+                ->orderBy('order')
+                ->get(),
+
             'bloomLevels' => BloomLevel::orderBy('level')->get(),
         ]);
     }
@@ -57,7 +100,10 @@ class QuestionController extends Controller
             'subject_id' => [
                 'required',
                 'integer',
-                'exists:subjects,id',
+                Rule::exists('subject_teacher', 'subject_id')
+                    ->where(fn ($query) => $query
+                        ->where('user_id', Auth::id())
+                        ->where('status', 'approved')),
             ],
             'chapter_id' => [
                 'required',
@@ -99,6 +145,7 @@ class QuestionController extends Controller
             ],
         ], [
             'subject_id.required' => 'Vui lòng chọn môn học.',
+            'subject_id.exists' => 'Môn học chưa được Admin phê duyệt cho bạn.',
             'chapter_id.required' => 'Vui lòng chọn chương.',
             'bloom_level_id.required' => 'Vui lòng chọn mức độ Bloom.',
             'content.required' => 'Vui lòng nhập nội dung câu hỏi.',
@@ -135,12 +182,25 @@ class QuestionController extends Controller
      */
     public function edit(Question $question)
     {
+        $this->ensureQuestionAccess($question);
+
+        $approvedSubjectIds = $this->approvedSubjectIds();
+
         $question->load('options');
 
         return inertia('Teacher/Questions/Edit', [
             'question' => $question,
-            'subjects' => Subject::where('is_active', true)->get(),
-            'chapters' => Chapter::where('is_active', true)->get(),
+
+            'subjects' => Subject::where('is_active', true)
+                ->whereIn('id', $approvedSubjectIds)
+                ->orderBy('name')
+                ->get(),
+
+            'chapters' => Chapter::where('is_active', true)
+                ->whereIn('subject_id', $approvedSubjectIds)
+                ->orderBy('order')
+                ->get(),
+
             'bloomLevels' => BloomLevel::orderBy('level')->get(),
         ]);
     }
@@ -150,11 +210,16 @@ class QuestionController extends Controller
      */
     public function update(Request $request, Question $question)
     {
+        $this->ensureQuestionAccess($question);
+
         $validated = $request->validate([
             'subject_id' => [
                 'required',
                 'integer',
-                'exists:subjects,id',
+                Rule::exists('subject_teacher', 'subject_id')
+                    ->where(fn ($query) => $query
+                        ->where('user_id', Auth::id())
+                        ->where('status', 'approved')),
             ],
             'chapter_id' => [
                 'required',
@@ -196,6 +261,7 @@ class QuestionController extends Controller
             ],
         ], [
             'subject_id.required' => 'Vui lòng chọn môn học.',
+            'subject_id.exists' => 'Môn học chưa được Admin phê duyệt cho bạn.',
             'chapter_id.required' => 'Vui lòng chọn chương.',
             'bloom_level_id.required' => 'Vui lòng chọn mức độ Bloom.',
             'content.required' => 'Vui lòng nhập nội dung câu hỏi.',
@@ -284,6 +350,8 @@ class QuestionController extends Controller
      */
     public function destroy(Question $question)
     {
+        $this->ensureQuestionAccess($question);
+
         $question->delete();
 
         return redirect()

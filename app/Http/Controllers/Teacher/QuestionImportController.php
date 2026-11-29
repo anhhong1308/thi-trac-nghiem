@@ -8,6 +8,7 @@ use App\Models\Chapter;
 use App\Models\Question;
 use App\Models\Subject;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -17,6 +18,32 @@ use Throwable;
 
 class QuestionImportController extends Controller
 {
+    /**
+     * Danh sách ID môn học đã được Admin duyệt cho giảng viên hiện tại.
+     */
+    private function approvedSubjectIds(): array
+    {
+        return DB::table('subject_teacher')
+            ->where('user_id', Auth::id())
+            ->where('status', 'approved')
+            ->pluck('subject_id')
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Kiểm tra giảng viên có quyền với môn học hay không.
+     */
+    private function hasApprovedSubject(int $subjectId): bool
+    {
+        return DB::table('subject_teacher')
+            ->where('user_id', Auth::id())
+            ->where('subject_id', $subjectId)
+            ->where('status', 'approved')
+            ->exists();
+    }
+
     /**
      * Trang import Excel.
      */
@@ -34,7 +61,6 @@ class QuestionImportController extends Controller
     {
         $spreadsheet = new Spreadsheet();
 
-        // Sheet dữ liệu câu hỏi.
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('CauHoi');
 
@@ -68,14 +94,13 @@ class QuestionImportController extends Controller
         $sheet->freezePane('A2');
         $sheet->setAutoFilter('A1:K1');
 
-        // Sheet hướng dẫn.
         $guide = $spreadsheet->createSheet();
         $guide->setTitle('HuongDan');
 
         $instructions = [
             ['HƯỚNG DẪN NHẬP CÂU HỎI TỪ EXCEL'],
             ['Mỗi dòng trong sheet CauHoi tương ứng với một câu hỏi.'],
-            ['subject_code: Mã môn học đã tồn tại trong hệ thống.'],
+            ['subject_code: Mã môn học đã tồn tại và được Admin duyệt cho giảng viên.'],
             ['chapter_name: Tên chương thuộc môn học đã chọn.'],
             ['bloom_code: REMEMBER, UNDERSTAND, APPLY, ANALYZE, EVALUATE hoặc CREATE.'],
             ['question_type: single_choice hoặc multiple_choice.'],
@@ -86,7 +111,7 @@ class QuestionImportController extends Controller
             ['Câu hỏi single_choice chỉ được có đúng 1 đáp án đúng.'],
             ['Câu hỏi multiple_choice phải có ít nhất 1 đáp án đúng.'],
             ['Không thay đổi tên các cột trong sheet CauHoi.'],
-            ['Xóa dòng hướng dẫn nếu bạn tự thêm dữ liệu vào sheet CauHoi.'],
+            ['Xóa dòng dữ liệu mẫu nếu bạn tự thêm dữ liệu vào sheet CauHoi.'],
         ];
 
         $guide->fromArray($instructions, null, 'A1');
@@ -171,6 +196,14 @@ class QuestionImportController extends Controller
             ]);
         }
 
+        $approvedSubjectIds = $this->approvedSubjectIds();
+
+        if (empty($approvedSubjectIds)) {
+            return back()->withErrors([
+                'file' => 'Bạn chưa được Admin duyệt môn học nào. Vui lòng đăng ký môn học và chờ Admin phê duyệt trước khi import.',
+            ]);
+        }
+
         $previewRows = [];
         $validRows = [];
         $errorCount = 0;
@@ -181,7 +214,9 @@ class QuestionImportController extends Controller
             $data = [];
 
             foreach ($headers as $columnIndex => $header) {
-                $data[$header] = trim((string) ($row[$columnIndex] ?? ''));
+                $data[$header] = trim(
+                    (string) ($row[$columnIndex] ?? '')
+                );
             }
 
             // Bỏ qua dòng hoàn toàn trống.
@@ -189,22 +224,30 @@ class QuestionImportController extends Controller
                 continue;
             }
 
-            // Số dòng thực tế trong Excel.
             $rowNumber = $index + 2;
-
             $errors = [];
 
-            // Tìm môn học.
-            $subject = Subject::where(
-                'code',
-                $data['subject_code']
-            )->first();
+            // Tìm môn học và kiểm tra quyền được duyệt.
+            $subject = Subject::where('code', $data['subject_code'])
+                ->whereIn('id', $approvedSubjectIds)
+                ->first();
 
             if (!$subject) {
-                $errors[] = "Mã môn học '{$data['subject_code']}' không tồn tại.";
+                $existingSubject = Subject::where(
+                    'code',
+                    $data['subject_code']
+                )->exists();
+
+                if ($existingSubject) {
+                    $errors[] = "Bạn chưa được Admin duyệt môn học có mã '{$data['subject_code']}'.";
+                } else {
+                    $errors[] = "Mã môn học '{$data['subject_code']}' không tồn tại.";
+                }
+            } elseif (!$subject->is_active) {
+                $errors[] = "Môn học '{$data['subject_code']}' hiện không hoạt động.";
             }
 
-            // Tìm chương thuộc môn học.
+            // Tìm chương thuộc đúng môn học.
             $chapter = null;
 
             if ($subject) {
@@ -213,7 +256,7 @@ class QuestionImportController extends Controller
                     ->first();
             }
 
-            if (!$chapter) {
+            if ($subject && !$chapter) {
                 $errors[] = 'Tên chương không tồn tại hoặc không thuộc môn học đã chọn.';
             }
 
@@ -308,9 +351,7 @@ class QuestionImportController extends Controller
 
             $valid = count($errors) === 0;
 
-            if (!$valid) {
-                $errorCount++;
-            } else {
+            if ($valid) {
                 $validRows[] = [
                     'subject_id' => $subject->id,
                     'chapter_id' => $chapter->id,
@@ -320,6 +361,8 @@ class QuestionImportController extends Controller
                     'explanation' => $data['explanation'] ?: null,
                     'options' => $preparedOptions,
                 ];
+            } else {
+                $errorCount++;
             }
 
             $previewRows[] = [
@@ -383,28 +426,88 @@ class QuestionImportController extends Controller
 
         $rows = $preview['rows'];
 
-        DB::transaction(function () use ($rows, $request) {
-            foreach ($rows as $row) {
-                $question = Question::create([
-                    'subject_id' => $row['subject_id'],
-                    'chapter_id' => $row['chapter_id'],
-                    'bloom_level_id' => $row['bloom_level_id'],
-                    'created_by' => $request->user()->id,
-                    'content' => $row['content'],
-                    'type' => $row['type'],
-                    'explanation' => $row['explanation'],
-                    'status' => 'active',
+        if (empty($rows)) {
+            return redirect()
+                ->route('teacher.questions.import')
+                ->withErrors([
+                    'file' => 'Không có câu hỏi hợp lệ để nhập.',
                 ]);
+        }
 
-                foreach ($row['options'] as $index => $option) {
-                    $question->options()->create([
-                        'content' => $option['content'],
-                        'is_correct' => $option['is_correct'],
-                        'position' => $index + 1,
+        /*
+         * Kiểm tra lại quyền trước khi ghi database.
+         * Tránh trường hợp Admin thu hồi quyền sau khi giảng viên xem trước.
+         */
+        foreach ($rows as $row) {
+            if (!$this->hasApprovedSubject((int) $row['subject_id'])) {
+                session()->forget('question_import_preview');
+
+                return redirect()
+                    ->route('teacher.questions.import')
+                    ->withErrors([
+                        'file' => 'Quyền sử dụng một hoặc nhiều môn học đã thay đổi. Vui lòng kiểm tra lại đăng ký môn học và import lại file.',
                     ]);
-                }
             }
-        });
+
+            $chapterExists = Chapter::where('id', $row['chapter_id'])
+                ->where('subject_id', $row['subject_id'])
+                ->exists();
+
+            if (!$chapterExists) {
+                session()->forget('question_import_preview');
+
+                return redirect()
+                    ->route('teacher.questions.import')
+                    ->withErrors([
+                        'file' => 'Một hoặc nhiều chương trong dữ liệu import không còn hợp lệ. Vui lòng kiểm tra lại file.',
+                    ]);
+            }
+
+            $subjectActive = Subject::where('id', $row['subject_id'])
+                ->where('is_active', true)
+                ->exists();
+
+            if (!$subjectActive) {
+                session()->forget('question_import_preview');
+
+                return redirect()
+                    ->route('teacher.questions.import')
+                    ->withErrors([
+                        'file' => 'Một hoặc nhiều môn học đã bị vô hiệu hóa. Vui lòng kiểm tra lại file.',
+                    ]);
+            }
+        }
+
+        try {
+            DB::transaction(function () use ($rows, $request) {
+                foreach ($rows as $row) {
+                    $question = Question::create([
+                        'subject_id' => $row['subject_id'],
+                        'chapter_id' => $row['chapter_id'],
+                        'bloom_level_id' => $row['bloom_level_id'],
+                        'created_by' => $request->user()->id,
+                        'content' => $row['content'],
+                        'type' => $row['type'],
+                        'explanation' => $row['explanation'],
+                        'status' => 'active',
+                    ]);
+
+                    foreach ($row['options'] as $index => $option) {
+                        $question->options()->create([
+                            'content' => $option['content'],
+                            'is_correct' => $option['is_correct'],
+                            'position' => $index + 1,
+                        ]);
+                    }
+                }
+            });
+        } catch (Throwable $e) {
+            return redirect()
+                ->route('teacher.questions.import')
+                ->withErrors([
+                    'file' => 'Đã xảy ra lỗi khi lưu câu hỏi. Vui lòng thử lại.',
+                ]);
+        }
 
         $count = count($rows);
 
