@@ -1,0 +1,56 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class Exam extends Model
+{
+    protected $fillable = [
+        'subject_id',
+        'created_by',
+        'title',
+        'description',
+        'duration_minutes',
+        'total_score',
+        'status',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'duration_minutes' => 'integer',
+            'total_score' => 'decimal:2',
+        ];
+    }
+
+    public function subject(): BelongsTo
+    {
+        return $this->belongsTo(Subject::class);
+    }
+
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function examQuestions(): HasMany
+    {
+        return $this->hasMany(ExamQuestion::class)
+            ->orderBy('position');
+    }
+
+    public function questions(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            Question::class,
+            'exam_questions'
+        )
+            ->withPivot(['position', 'score'])
+            ->withTimestamps()
+            ->orderByPivot('position');
+    }
+}

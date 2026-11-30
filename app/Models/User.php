@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class User extends Authenticatable
 {
@@ -59,5 +60,11 @@ class User extends Authenticatable
                 'rejection_reason',
             ])
             ->withTimestamps();
+    }
+
+    // Các đề thi do giảng viên tạo
+    public function exams(): HasMany
+    {
+        return $this->hasMany(Exam::class, 'created_by');
     }
 }

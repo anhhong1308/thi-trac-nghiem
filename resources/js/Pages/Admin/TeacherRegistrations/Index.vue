@@ -125,11 +125,33 @@ function statusClass(status) {
     }
 }
 
-// Định dạng ngày
+// Định dạng ngày giờ từ UTC sang giờ Việt Nam
 function formatDate(date) {
     if (!date) return '—';
 
-    return new Date(date).toLocaleDateString('vi-VN');
+    try {
+        // Database lưu dạng YYYY-MM-DD HH:mm:ss theo UTC.
+        // Bổ sung Z để JavaScript hiểu đây là thời gian UTC.
+        const dateString = String(date).trim();
+
+        const utcDate = /(?:Z|[+-]\d{2}:\d{2})$/i.test(dateString)
+            ? new Date(dateString)
+            : new Date(dateString.replace(' ', 'T') + 'Z');
+
+        if (Number.isNaN(utcDate.getTime())) {
+            return '—';
+        }
+
+        return new Intl.DateTimeFormat('vi-VN', {
+            timeZone: 'Asia/Ho_Chi_Minh',
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+        }).format(utcDate);
+    } catch (error) {
+        console.error('Lỗi định dạng ngày đăng ký:', error);
+        return '—';
+    }
 }
 </script>
 

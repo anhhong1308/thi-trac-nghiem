@@ -1,4 +1,4 @@
-
+﻿
 <script setup>
 import { ref, computed } from 'vue';
 import { Link, usePage } from '@inertiajs/vue3';
@@ -22,21 +22,42 @@ const dashboardRoute = computed(() => {
     return 'student.dashboard';
 });
 
+// Danh sách menu theo vai trò
 const menuGroups = computed(() => {
     if (role.value === 'admin') {
         return [
             {
                 title: 'TỔNG QUAN',
                 items: [
-                    { label: 'Tổng quan', icon: '⌂', route: 'admin.dashboard', color: 'blue' },
+                    {
+                        label: 'Tổng quan',
+                        icon: '⌂',
+                        route: 'admin.dashboard',
+                        color: 'blue',
+                    },
                 ],
             },
             {
                 title: 'QUẢN LÝ HỆ THỐNG',
                 items: [
-                    { label: 'Tài khoản', icon: '♙', route: 'admin.users.index', color: 'pink' },
-                    { label: 'Chuyên ngành', icon: '▦', route: 'admin.majors.index', color: 'purple' },
-                    { label: 'Môn học', icon: '▤', route: 'admin.subjects.index', color: 'green' },
+                    {
+                        label: 'Tài khoản',
+                        icon: '♙',
+                        route: 'admin.users.index',
+                        color: 'pink',
+                    },
+                    {
+                        label: 'Chuyên ngành',
+                        icon: '▦',
+                        route: 'admin.majors.index',
+                        color: 'purple',
+                    },
+                    {
+                        label: 'Môn học',
+                        icon: '▤',
+                        route: 'admin.subjects.index',
+                        color: 'green',
+                    },
                 ],
             },
         ];
@@ -47,11 +68,36 @@ const menuGroups = computed(() => {
             {
                 title: 'KHÔNG GIAN GIẢNG DẠY',
                 items: [
-                    { label: 'Tổng quan', icon: '⌂', route: 'teacher.dashboard', color: 'blue' },
-                    { label: 'Đăng ký chuyên ngành', icon: '▦', route: 'teacher.major-registration.index', color: 'purple' },
-                    { label: 'Quản lý chương', icon: '▤', route: 'teacher.chapters.index', color: 'green' },
-                    { label: 'Ngân hàng câu hỏi', icon: '☷', route: 'teacher.questions.index', color: 'orange' },
-                    { label: 'Nhập câu hỏi Excel', icon: '⇧', route: 'teacher.questions.import', color: 'pink' },
+                    {
+                        label: 'Tổng quan',
+                        icon: '⌂',
+                        route: 'teacher.dashboard',
+                        color: 'blue',
+                    },
+                    {
+                        label: 'Đăng ký chuyên ngành',
+                        icon: '▦',
+                        route: 'teacher.major-registration.index',
+                        color: 'purple',
+                    },
+                    {
+                        label: 'Quản lý chương',
+                        icon: '▤',
+                        route: 'teacher.chapters.index',
+                        color: 'green',
+                    },
+                    {
+                        label: 'Ngân hàng câu hỏi',
+                        icon: '☷',
+                        route: 'teacher.questions.index',
+                        color: 'orange',
+                    },
+                    {
+                        label: 'Import câu hỏi',
+                        icon: '⇧',
+                        route: 'teacher.questions.import',
+                        color: 'pink',
+                    },
                 ],
             },
         ];
@@ -61,7 +107,12 @@ const menuGroups = computed(() => {
         {
             title: 'KHÔNG GIAN HỌC TẬP',
             items: [
-                { label: 'Tổng quan', icon: '⌂', route: 'student.dashboard', color: 'blue' },
+                {
+                    label: 'Tổng quan',
+                    icon: '⌂',
+                    route: 'student.dashboard',
+                    color: 'blue',
+                },
             ],
         },
     ];
@@ -78,7 +129,7 @@ const canVisit = (routeName) => route().has(routeName);
             <!-- Sidebar desktop -->
             <aside class="hidden w-[260px] shrink-0 border-r border-slate-100 bg-white lg:flex lg:flex-col">
 
-                <!-- Logo: bấm để về Dashboard -->
+                <!-- Logo -->
                 <div class="flex h-[82px] items-center gap-3 border-b border-slate-100 px-6">
                     <Link
                         :href="route(dashboardRoute)"
@@ -91,7 +142,7 @@ const canVisit = (routeName) => route().has(routeName);
 
                         <div>
                             <h1 class="text-lg font-extrabold tracking-tight text-slate-800">
-                                Exam<span class="text-blue-500">Portal</span>
+                                Edu<span class="text-blue-500">Exam</span>
                             </h1>
                             <p class="text-[10px] font-semibold uppercase tracking-[2px] text-slate-400">
                                 Online Examination
@@ -163,7 +214,9 @@ const canVisit = (routeName) => route().has(routeName);
                 <!-- Sidebar footer -->
                 <div class="border-t border-slate-100 p-4">
                     <div class="rounded-2xl bg-gradient-to-br from-blue-50 via-purple-50 to-pink-50 p-4">
-                        <p class="text-xs font-bold text-slate-700">ExamPortal</p>
+                        <p class="text-xs font-bold text-slate-700">
+                            EduExam
+                        </p>
                         <p class="mt-1 text-[11px] leading-relaxed text-slate-500">
                             Hệ thống thi trắc nghiệm trực tuyến
                         </p>
@@ -197,15 +250,16 @@ const canVisit = (routeName) => route().has(routeName);
 
                     <div class="flex items-center gap-2 sm:gap-4">
 
-                        <!-- ExamPortal trên thanh trên cùng cũng bấm được -->
+                        <!-- EduExam shortcut -->
                         <Link
                             :href="route(dashboardRoute)"
-                            class="hidden rounded-xl bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-500 transition hover:bg-blue-50 hover:text-blue-600 sm:block"
+                            class="rounded-xl bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-500 transition hover:bg-blue-50 hover:text-blue-600 sm:px-4"
                             title="Quay về trang tổng quan"
                         >
-                            ✨ ExamPortal
+                            ✨ EduExam
                         </Link>
 
+                        <!-- Notifications -->
                         <div class="relative">
                             <button
                                 type="button"
@@ -262,7 +316,7 @@ const canVisit = (routeName) => route().has(routeName);
                         <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-400 to-violet-400 text-white">
                             E
                         </span>
-                        ExamPortal
+                        EduExam
                     </Link>
 
                     <div v-for="group in menuGroups" :key="group.title" class="mb-4">
@@ -310,7 +364,7 @@ const canVisit = (routeName) => route().has(routeName);
 
                 <!-- Footer -->
                 <footer class="border-t border-slate-100 bg-white px-6 py-5 text-center text-xs text-slate-400">
-                    © {{ new Date().getFullYear() }} ExamPortal · Hệ thống thi trắc nghiệm trực tuyến
+                    © {{ new Date().getFullYear() }} EduExam · Hệ thống thi trắc nghiệm trực tuyến
                 </footer>
             </div>
         </div>

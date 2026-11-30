@@ -10,11 +10,13 @@ use App\Http\Controllers\Admin\SubjectController;
 use App\Http\Controllers\Admin\MajorController;
 use App\Http\Controllers\Teacher\QuestionController;
 use App\Http\Controllers\Teacher\QuestionImportController;
+use App\Http\Controllers\Teacher\QuestionWordImportController;
+use App\Http\Controllers\Teacher\ExamController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
 // ==========================================
-// TRANG CHỦ - HIỂN THỊ LOGIN EDUExam
+// TRANG CHỦ
 // ==========================================
 Route::get('/', function () {
     if (auth()->check()) {
@@ -65,65 +67,50 @@ Route::middleware(['auth', 'verified', 'role:admin'])
     ->name('admin.')
     ->group(function () {
 
-        // Dashboard Admin
         Route::get('/', function () {
             return Inertia::render('Admin/Dashboard');
         })->name('dashboard');
 
-        // Quản lý tài khoản
         Route::resource('users', UserController::class)
             ->except(['create', 'edit', 'show']);
 
-        // Duyệt tài khoản giảng viên
         Route::patch(
             'users/{user}/approve',
             [UserController::class, 'approveTeacher']
         )->name('users.approve');
 
-        // Từ chối tài khoản giảng viên
         Route::patch(
             'users/{user}/reject',
             [UserController::class, 'rejectTeacher']
         )->name('users.reject');
 
-        // Quản lý môn học
         Route::resource('subjects', SubjectController::class)
             ->except(['create', 'edit', 'show']);
 
-        // Quản lý chuyên ngành
         Route::resource('majors', MajorController::class)
             ->except(['create', 'edit', 'show']);
 
-        // ==========================================
-        // DUYỆT ĐĂNG KÝ CHUYÊN NGÀNH VÀ MÔN HỌC
-        // CỦA GIẢNG VIÊN
-        // ==========================================
-
-        // Danh sách đăng ký
+        // Duyệt đăng ký chuyên ngành và môn học
         Route::get(
             '/teacher-registrations',
             [TeacherRegistrationController::class, 'index']
         )->name('teacher-registrations.index');
 
-        // Duyệt đăng ký chuyên ngành
         Route::patch(
             '/teacher-registrations/majors/{id}/approve',
             [TeacherRegistrationController::class, 'approveMajor']
         )->name('teacher-registrations.majors.approve');
 
-        // Từ chối đăng ký chuyên ngành
         Route::patch(
             '/teacher-registrations/majors/{id}/reject',
             [TeacherRegistrationController::class, 'rejectMajor']
         )->name('teacher-registrations.majors.reject');
 
-        // Duyệt đăng ký môn học
         Route::patch(
             '/teacher-registrations/subjects/{id}/approve',
             [TeacherRegistrationController::class, 'approveSubject']
         )->name('teacher-registrations.subjects.approve');
 
-        // Từ chối đăng ký môn học
         Route::patch(
             '/teacher-registrations/subjects/{id}/reject',
             [TeacherRegistrationController::class, 'rejectSubject']
@@ -138,7 +125,6 @@ Route::middleware(['auth', 'verified', 'role:teacher'])
     ->name('teacher.')
     ->group(function () {
 
-        // Dashboard Giảng viên
         Route::get('/', function () {
             return Inertia::render('Teacher/Dashboard');
         })->name('dashboard');
@@ -164,10 +150,19 @@ Route::middleware(['auth', 'verified', 'role:teacher'])
         Route::resource('chapters', ChapterController::class)
             ->except(['create', 'edit', 'show']);
 
-        // Import câu hỏi từ Excel
+        // Quản lý đề thi
+        Route::resource('exams', ExamController::class)
+            ->except(['show']);
+
+        // ==========================================
+        // IMPORT CÂU HỎI TỪ EXCEL VÀ WORD
+        // ==========================================
+
+        // Trang nhập câu hỏi Excel và Word
+        // Lấy danh sách môn học, chương và Bloom
         Route::get(
             '/questions/import',
-            [QuestionImportController::class, 'index']
+            [QuestionWordImportController::class, 'index']
         )->name('questions.import');
 
         // Tải file Excel mẫu
@@ -176,19 +171,33 @@ Route::middleware(['auth', 'verified', 'role:teacher'])
             [QuestionImportController::class, 'downloadTemplate']
         )->name('questions.import.template');
 
-        // Tải file Excel lên và xem trước
+        // Tải file Word mẫu
+        Route::get(
+            '/questions/import/word-template',
+            [QuestionWordImportController::class, 'downloadTemplate']
+        )->name('questions.import.word-template');
+
+        // Xem trước dữ liệu Excel
         Route::post(
             '/questions/import/preview',
             [QuestionImportController::class, 'preview']
         )->name('questions.import.preview');
 
-        // Xác nhận nhập câu hỏi
+        // Xem trước dữ liệu Word
+        Route::post(
+            '/questions/import/word/preview',
+            [QuestionWordImportController::class, 'preview']
+        )->name('questions.import.word.preview');
+
+        // Xác nhận nhập câu hỏi Excel và Word
         Route::post(
             '/questions/import/confirm',
             [QuestionImportController::class, 'confirm']
         )->name('questions.import.confirm');
 
-        // Ngân hàng câu hỏi
+        // ==========================================
+        // NGÂN HÀNG CÂU HỎI
+        // ==========================================
         Route::resource('questions', QuestionController::class)
             ->except(['show']);
     });
@@ -201,7 +210,6 @@ Route::middleware(['auth', 'verified', 'role:student'])
     ->name('student.')
     ->group(function () {
 
-        // Dashboard Sinh viên
         Route::get('/', function () {
             return Inertia::render('Student/Dashboard');
         })->name('dashboard');

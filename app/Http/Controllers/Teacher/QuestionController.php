@@ -45,6 +45,56 @@ class QuestionController extends Controller
     }
 
     /**
+     * Chuẩn hóa nội dung câu hỏi để so sánh trùng lặp.
+     */
+    private function normalizeQuestionContent(string $content): string
+    {
+        $content = html_entity_decode(
+            $content,
+            ENT_QUOTES | ENT_HTML5,
+            'UTF-8'
+        );
+
+        $content = mb_strtolower(trim($content), 'UTF-8');
+        $content = preg_replace('/\s+/u', ' ', $content);
+
+        return trim($content);
+    }
+
+    /**
+     * Kiểm tra câu hỏi đã tồn tại trong cùng môn học và chương chưa.
+     * Khi cập nhật, bỏ qua chính câu hỏi đang được chỉnh sửa.
+     */
+    private function validateDuplicateQuestion(
+        array $validated,
+        ?int $ignoreQuestionId = null
+    ): void {
+        $normalizedContent = $this->normalizeQuestionContent(
+            $validated['content']
+        );
+
+        $existingQuestions = Question::query()
+            ->where('subject_id', $validated['subject_id'])
+            ->where('chapter_id', $validated['chapter_id'])
+            ->when(
+                $ignoreQuestionId !== null,
+                fn ($query) => $query->where('id', '!=', $ignoreQuestionId)
+            )
+            ->get(['id', 'content']);
+
+        foreach ($existingQuestions as $existingQuestion) {
+            if (
+                $this->normalizeQuestionContent($existingQuestion->content)
+                === $normalizedContent
+            ) {
+                throw ValidationException::withMessages([
+                    'content' => 'Câu hỏi này đã tồn tại trong ngân hàng câu hỏi của chương. Vui lòng kiểm tra lại nội dung.',
+                ]);
+            }
+        }
+    }
+
+    /**
      * Danh sách câu hỏi.
      */
     public function index()
@@ -156,6 +206,9 @@ class QuestionController extends Controller
         ]);
 
         $this->validateQuestionData($validated);
+
+        // Kiểm tra câu hỏi trùng trước khi lưu.
+        $this->validateDuplicateQuestion($validated);
 
         DB::transaction(function () use ($validated, $request) {
             $question = Question::create([
@@ -272,6 +325,12 @@ class QuestionController extends Controller
         ]);
 
         $this->validateQuestionData($validated);
+
+        // Kiểm tra trùng nhưng bỏ qua chính câu hỏi đang sửa.
+        $this->validateDuplicateQuestion(
+            $validated,
+            (int) $question->id
+        );
 
         DB::transaction(function () use ($validated, $question) {
             $question->update([
