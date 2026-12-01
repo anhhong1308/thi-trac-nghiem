@@ -1,7 +1,7 @@
 
 <script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
-import { Head, Link } from '@inertiajs/vue3';
+import { Head, Link, router } from '@inertiajs/vue3';
 
 defineProps({
     exams: {
@@ -27,6 +27,14 @@ const statusConfig = {
         label: 'Đã đóng',
         class: 'bg-slate-100 text-slate-600',
     },
+};
+
+const deleteExam = (exam) => {
+    if (confirm(`Bạn có chắc chắn muốn xóa đề thi "${exam.title}" không?`)) {
+        router.delete(route('teacher.exams.destroy', exam.id), {
+            preserveScroll: true,
+        });
+    }
 };
 </script>
 
@@ -131,13 +139,14 @@ const statusConfig = {
                                 Các đề thi do bạn tạo.
                             </p>
                         </div>
+
                         <span class="rounded-full bg-violet-100 px-3 py-1 text-sm font-semibold text-violet-700">
                             {{ exams.total ?? exams.data.length }} đề thi
                         </span>
                     </div>
 
                     <div v-if="exams.data.length > 0" class="overflow-x-auto">
-                        <table class="w-full min-w-[750px]">
+                        <table class="w-full min-w-[1050px]">
                             <thead class="bg-slate-50 text-left text-xs uppercase tracking-wider text-slate-500">
                                 <tr>
                                     <th class="px-6 py-4">Tên đề thi</th>
@@ -146,6 +155,7 @@ const statusConfig = {
                                     <th class="px-6 py-4 text-center">Thời gian</th>
                                     <th class="px-6 py-4 text-center">Trạng thái</th>
                                     <th class="px-6 py-4 text-center">Ngày tạo</th>
+                                    <th class="px-6 py-4 text-center">Thao tác</th>
                                 </tr>
                             </thead>
 
@@ -195,12 +205,42 @@ const statusConfig = {
                                     <td class="px-6 py-4 text-center text-sm text-slate-500">
                                         {{ new Date(exam.created_at).toLocaleDateString('vi-VN') }}
                                     </td>
+
+                                    <!-- Các thao tác -->
+                                    <td class="px-6 py-4">
+                                        <div class="flex items-center justify-center gap-2">
+                                            <Link
+                                                :href="route('teacher.exams.show', exam.id)"
+                                                title="Xem chi tiết"
+                                                class="rounded-lg bg-sky-100 px-3 py-2 text-sm font-semibold text-sky-700 transition hover:bg-sky-200"
+                                            >
+                                                Xem
+                                            </Link>
+
+                                            <Link
+                                                :href="route('teacher.exams.edit', exam.id)"
+                                                title="Chỉnh sửa đề thi"
+                                                class="rounded-lg bg-violet-100 px-3 py-2 text-sm font-semibold text-violet-700 transition hover:bg-violet-200"
+                                            >
+                                                Sửa
+                                            </Link>
+
+                                            <button
+                                                type="button"
+                                                title="Xóa đề thi"
+                                                @click="deleteExam(exam)"
+                                                class="rounded-lg bg-rose-100 px-3 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-200"
+                                            >
+                                                Xóa
+                                            </button>
+                                        </div>
+                                    </td>
                                 </tr>
                             </tbody>
                         </table>
                     </div>
 
-                    <!-- Trạng thái danh sách trống -->
+                    <!-- Danh sách trống -->
                     <div v-else class="px-6 py-16 text-center">
                         <div class="mx-auto flex h-20 w-20 items-center justify-center rounded-3xl bg-violet-100 text-4xl">
                             📝

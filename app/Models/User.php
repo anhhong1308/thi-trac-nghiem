@@ -35,7 +35,9 @@ class User extends Authenticatable
         ];
     }
 
-    // Các chuyên ngành giảng viên đăng ký
+    /**
+     * Các chuyên ngành giảng viên đăng ký.
+     */
     public function majors(): BelongsToMany
     {
         return $this->belongsToMany(Major::class, 'teacher_major')
@@ -48,7 +50,9 @@ class User extends Authenticatable
             ->withTimestamps();
     }
 
-    // Các môn học giảng viên đăng ký
+    /**
+     * Các môn học giảng viên đăng ký.
+     */
     public function subjects(): BelongsToMany
     {
         return $this->belongsToMany(Subject::class, 'subject_teacher')
@@ -62,9 +66,19 @@ class User extends Authenticatable
             ->withTimestamps();
     }
 
-    // Các đề thi do giảng viên tạo
+    /**
+     * Các đề thi do giảng viên tạo.
+     */
     public function exams(): HasMany
     {
         return $this->hasMany(Exam::class, 'created_by');
+    }
+
+    /**
+     * Các lượt thi của sinh viên.
+     */
+    public function examAttempts(): HasMany
+    {
+        return $this->hasMany(ExamAttempt::class, 'user_id');
     }
 }

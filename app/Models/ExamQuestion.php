@@ -18,7 +18,7 @@ class ExamQuestion extends Model
     {
         return [
             'position' => 'integer',
-            'score' => 'decimal:2',
+            'score' => 'decimal:6',
         ];
     }
 

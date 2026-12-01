@@ -46,7 +46,7 @@ Dùng chung mật khẩu: `12345678`
 ### Chạy Laravel
 
 ```powershell
-php artisan serve
+php artisan serve 
 ```
 
 ### Chạy Vite
@@ -75,22 +75,6 @@ php artisan route:list
 php -l đường/dẫn/file.php
 ```
 
-## 3. Quy tắc quan trọng khi phát triển
-
-- Luôn kiểm tra file hiện tại trước khi sửa.
-- Không tự ý thay toàn bộ file nếu chưa xem nội dung cũ.
-- Khi sửa code, kiểm tra cú pháp PHP hoặc build frontend.
-- Sau khi sửa chức năng, phải kiểm tra trực tiếp trên website.
-- Không chạy `php artisan migrate:fresh` trên database đang sử dụng.
-- Không xóa migration cũ đã chạy.
-- Nếu cần thay đổi database, tạo migration mới.
-- Trước khi sửa nhiều file, kiểm tra `git status`.
-- Commit Git sau khi hoàn thành một chức năng ổn định.
-- Không sửa nhiều chức năng cùng lúc khi chưa kiểm tra chức năng trước.
-- Không giả định chức năng hoạt động chỉ vì build thành công.
-- Không lưu mật khẩu tài khoản thử nghiệm trong README hoặc GitHub.
-- Không đưa file `.env` lên GitHub.
-
 ## 4. Quy tắc nghiệp vụ đã thống nhất
 
 ### Vai trò
@@ -115,16 +99,6 @@ Không cho phép người dùng tự đăng ký Admin.
 - Admin chính duyệt tài khoản giảng viên.
 - Tài khoản Admin hiện tại không bị ảnh hưởng.
 
-### Quan hệ chuyên ngành và môn học
-
-- Một chuyên ngành có nhiều môn học.
-- Một môn học có thể thuộc nhiều chuyên ngành.
-- Một giảng viên có thể đăng ký nhiều chuyên ngành.
-- Một giảng viên có thể đăng ký nhiều môn học.
-- Một môn học có thể được nhiều giảng viên phụ trách.
-- Admin duyệt đăng ký chuyên ngành và môn học.
-- Giảng viên chỉ quản lý dữ liệu thuộc môn học được duyệt.
-
 ## 5. Các lỗi và kinh nghiệm cần nhớ
 
 ### Laravel và PHP
@@ -139,13 +113,6 @@ Không cho phép người dùng tự đăng ký Admin.
 - Kiểm tra tên file và đường dẫn Inertia render có khớp không.
 - Sau khi sửa Vue, chạy `npm.cmd run build`.
 - Không cần chạy Vite build để sử dụng mỗi lần nếu đang chạy `npm.cmd run dev`.
-
-### Database
-
-- Kiểm tra tên cột và khóa ngoại trước khi viết Controller.
-- Không tự ý đổi tên bảng hoặc cột đã được sử dụng.
-- Trước khi sửa quan hệ Model, kiểm tra cả hai phía của quan hệ.
-- Không xóa dữ liệu thật để thử nghiệm.
 
 ### Git
 
@@ -173,19 +140,4 @@ Push:
 ```powershell
 git push origin master
 ```
-
-## 6. Kiểm thử chức năng
-
-Mỗi chức năng sau khi làm cần kiểm tra:
-
-- [ ] Giao diện hiển thị đúng.
-- [ ] Dữ liệu được lưu đúng database.
-- [ ] Dữ liệu sửa được cập nhật chính xác.
-- [ ] Xóa dữ liệu đúng đối tượng.
-- [ ] Người không đủ quyền không truy cập được.
-- [ ] Dữ liệu đầu vào không hợp lệ được báo lỗi.
-- [ ] Không làm hỏng các chức năng đã có.
-- [ ] Kiểm tra lại sau khi đăng xuất và đăng nhập.
-
-Không đánh dấu hoàn thành chỉ vì không có lỗi cú pháp hoặc build thành công.
 

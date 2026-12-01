@@ -1,0 +1,354 @@
+
+<script setup>
+import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
+import { Head, Link, router } from '@inertiajs/vue3';
+
+defineProps({
+    exam: {
+        type: Object,
+        required: true,
+    },
+});
+
+const formatQuestionScore = (score) => {
+    return Number(score || 0).toLocaleString('vi-VN', {
+        minimumFractionDigits: 6,
+        maximumFractionDigits: 6,
+    });
+};
+
+// Cập nhật trạng thái đề thi
+const updateExamStatus = (exam) => {
+    let newStatus;
+    let confirmMessage;
+
+    if (exam.status === 'draft') {
+        newStatus = 'published';
+        confirmMessage = 'Bạn có chắc chắn muốn xuất bản đề thi này không? Sinh viên sẽ có thể nhìn thấy đề thi.';
+    } else if (exam.status === 'published') {
+        newStatus = 'closed';
+        confirmMessage = 'Bạn có chắc chắn muốn đóng đề thi này không? Sinh viên sẽ không thể tiếp tục bắt đầu làm bài.';
+    } else if (exam.status === 'closed') {
+        newStatus = 'published';
+        confirmMessage = 'Bạn có chắc chắn muốn mở lại đề thi này không?';
+    } else {
+        return;
+    }
+
+    if (!confirm(confirmMessage)) {
+        return;
+    }
+
+    router.patch(
+        route('teacher.exams.status', exam.id),
+        {
+            status: newStatus,
+        },
+        {
+            preserveScroll: true,
+        }
+    );
+};
+</script>
+
+<template>
+    <Head :title="`Chi tiết đề thi - ${exam.title}`" />
+
+    <AuthenticatedLayout>
+        <div class="min-h-screen bg-gradient-to-br from-sky-50 via-white to-violet-50 py-8">
+            <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+
+                <!-- Header -->
+                <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                        <p class="text-sm font-semibold text-violet-600">
+                            QUẢN LÝ ĐỀ THI
+                        </p>
+
+                        <h1 class="mt-1 text-3xl font-bold text-slate-800">
+                            Chi tiết đề thi
+                        </h1>
+
+                        <p class="mt-2 text-sm text-slate-500">
+                            Xem thông tin, quản lý trạng thái và danh sách câu hỏi trong đề thi.
+                        </p>
+                    </div>
+
+                    <div class="flex flex-wrap gap-3">
+                        <Link
+                            v-if="exam.status === 'draft'"
+                            :href="route('teacher.exams.edit', exam.id)"
+                            class="rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-violet-700"
+                        >
+                            Chỉnh sửa
+                        </Link>
+
+                        <Link
+                            v-if="exam.status === 'closed'"
+                            :href="route('teacher.exams.edit', exam.id)"
+                            class="rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-violet-700"
+                        >
+                            Chỉnh sửa
+                        </Link>
+
+                        <button
+                            v-if="exam.status === 'draft'"
+                            type="button"
+                            @click="updateExamStatus(exam)"
+                            :disabled="!exam.exam_questions?.length"
+                            class="rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:from-emerald-600 hover:to-teal-600 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            🚀 Xuất bản đề thi
+                        </button>
+
+                        <button
+                            v-if="exam.status === 'published'"
+                            type="button"
+                            @click="updateExamStatus(exam)"
+                            class="rounded-xl bg-gradient-to-r from-rose-500 to-orange-500 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:from-rose-600 hover:to-orange-600"
+                        >
+                            🔒 Đóng đề thi
+                        </button>
+
+                        <button
+                            v-if="exam.status === 'closed'"
+                            type="button"
+                            @click="updateExamStatus(exam)"
+                            class="rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:from-emerald-600 hover:to-teal-600"
+                        >
+                            🔓 Mở lại đề thi
+                        </button>
+
+                        <Link
+                            :href="route('teacher.exams.index')"
+                            class="rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-600 transition hover:bg-slate-50"
+                        >
+                            Quay lại
+                        </Link>
+                    </div>
+                </div>
+
+                <!-- Exam information -->
+                <div class="mb-6 rounded-2xl border border-sky-100 bg-white p-6 shadow-sm">
+                    <div class="flex flex-wrap items-start justify-between gap-4">
+                        <div>
+                            <h2 class="text-2xl font-bold text-slate-800">
+                                {{ exam.title }}
+                            </h2>
+
+                            <p class="mt-2 text-slate-500">
+                                {{ exam.subject?.name || 'Chưa có môn học' }}
+
+                                <span v-if="exam.subject?.code">
+                                    ({{ exam.subject.code }})
+                                </span>
+                            </p>
+                        </div>
+
+                        <span
+                            class="rounded-full px-4 py-2 text-sm font-semibold"
+                            :class="{
+                                'bg-amber-100 text-amber-700': exam.status === 'draft',
+                                'bg-emerald-100 text-emerald-700': exam.status === 'published',
+                                'bg-slate-100 text-slate-600': exam.status === 'closed',
+                            }"
+                        >
+                            {{
+                                exam.status === 'draft'
+                                    ? 'Bản nháp'
+                                    : exam.status === 'published'
+                                        ? 'Đã xuất bản'
+                                        : exam.status === 'closed'
+                                            ? 'Đã đóng'
+                                            : exam.status
+                            }}
+                        </span>
+                    </div>
+
+                    <p
+                        v-if="exam.description"
+                        class="mt-4 whitespace-pre-line text-sm leading-6 text-slate-600"
+                    >
+                        {{ exam.description }}
+                    </p>
+
+                    <div class="mt-6 grid gap-4 sm:grid-cols-3">
+                        <div class="rounded-xl bg-sky-50 p-4">
+                            <p class="text-sm text-sky-600">
+                                Thời gian làm bài
+                            </p>
+
+                            <p class="mt-1 text-2xl font-bold text-sky-800">
+                                {{ exam.duration_minutes }} phút
+                            </p>
+                        </div>
+
+                        <div class="rounded-xl bg-violet-50 p-4">
+                            <p class="text-sm text-violet-600">
+                                Số câu hỏi
+                            </p>
+
+                            <p class="mt-1 text-2xl font-bold text-violet-800">
+                                {{ exam.exam_questions?.length || 0 }}
+                            </p>
+                        </div>
+
+                        <div class="rounded-xl bg-emerald-50 p-4">
+                            <p class="text-sm text-emerald-600">
+                                Tổng điểm tối đa
+                            </p>
+
+                            <p class="mt-1 text-2xl font-bold text-emerald-800">
+                                10,00 / 10
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="mt-4 rounded-xl border border-violet-100 bg-violet-50 p-4">
+                        <p class="text-sm leading-6 text-violet-800">
+                            <strong>Cách tính điểm:</strong>
+                            Tổng điểm đề thi luôn là 10 điểm. Điểm được chia đều
+                            cho tất cả câu hỏi trong đề thi. Khi thay đổi số lượng
+                            câu hỏi, điểm mỗi câu sẽ tự động được tính lại.
+                        </p>
+                    </div>
+
+                    <!-- Status guide -->
+                    <div
+                        v-if="exam.status === 'draft'"
+                        class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4"
+                    >
+                        <p class="text-sm leading-6 text-amber-800">
+                            <strong>Đề thi đang ở trạng thái bản nháp.</strong>
+                            Sinh viên chưa thể nhìn thấy đề thi. Hãy kiểm tra nội dung
+                            trước khi xuất bản.
+                        </p>
+                    </div>
+
+                    <div
+                        v-else-if="exam.status === 'published'"
+                        class="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4"
+                    >
+                        <p class="text-sm leading-6 text-emerald-800">
+                            <strong>Đề thi đã được xuất bản.</strong>
+                            Đề thi sẵn sàng để sinh viên truy cập khi chức năng làm bài
+                            được triển khai.
+                        </p>
+                    </div>
+
+                    <div
+                        v-else-if="exam.status === 'closed'"
+                        class="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4"
+                    >
+                        <p class="text-sm leading-6 text-slate-700">
+                            <strong>Đề thi đã đóng.</strong>
+                            Sinh viên không thể bắt đầu làm bài mới cho đến khi
+                            giảng viên mở lại đề thi.
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Questions -->
+                <div class="rounded-2xl border border-violet-100 bg-white p-6 shadow-sm">
+                    <div class="mb-6">
+                        <h2 class="text-xl font-bold text-slate-800">
+                            Danh sách câu hỏi
+                        </h2>
+
+                        <p class="mt-1 text-sm text-slate-500">
+                            Nội dung, đáp án và điểm số của từng câu hỏi.
+                        </p>
+                    </div>
+
+                    <div
+                        v-if="!exam.exam_questions?.length"
+                        class="rounded-xl bg-slate-50 p-8 text-center text-slate-500"
+                    >
+                        Đề thi chưa có câu hỏi.
+                    </div>
+
+                    <div v-else class="space-y-5">
+                        <div
+                            v-for="(item, index) in exam.exam_questions"
+                            :key="item.id"
+                            class="rounded-xl border border-slate-200 p-5"
+                        >
+                            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                                <span class="rounded-lg bg-sky-100 px-3 py-1 text-sm font-bold text-sky-700">
+                                    Câu {{ index + 1 }}
+                                </span>
+
+                                <span class="rounded-lg bg-violet-50 px-3 py-2 text-sm font-bold text-violet-700">
+                                    {{ formatQuestionScore(item.score) }} điểm
+                                </span>
+                            </div>
+
+                            <p class="font-medium leading-7 text-slate-800">
+                                {{ item.question?.content || 'Nội dung câu hỏi không tồn tại.' }}
+                            </p>
+
+                            <div class="mt-2 flex flex-wrap gap-2 text-xs">
+                                <span
+                                    v-if="item.question?.chapter"
+                                    class="rounded-full bg-orange-50 px-3 py-1 text-orange-700"
+                                >
+                                    {{ item.question.chapter.name }}
+                                </span>
+
+                                <span
+                                    v-if="item.question?.bloom_level"
+                                    class="rounded-full bg-violet-50 px-3 py-1 text-violet-700"
+                                >
+                                    {{ item.question.bloom_level.name }}
+                                </span>
+                            </div>
+
+                            <div
+                                v-if="item.question?.options?.length"
+                                class="mt-4 grid gap-3 sm:grid-cols-2"
+                            >
+                                <div
+                                    v-for="(option, optionIndex) in item.question.options"
+                                    :key="option.id"
+                                    class="flex items-start gap-3 rounded-lg border p-3"
+                                    :class="option.is_correct
+                                        ? 'border-emerald-200 bg-emerald-50'
+                                        : 'border-slate-100 bg-slate-50'"
+                                >
+                                    <span
+                                        class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold"
+                                        :class="option.is_correct
+                                            ? 'bg-emerald-200 text-emerald-800'
+                                            : 'bg-slate-200 text-slate-600'"
+                                    >
+                                        {{ String.fromCharCode(65 + optionIndex) }}
+                                    </span>
+
+                                    <span class="text-sm leading-6 text-slate-700">
+                                        {{ option.content }}
+                                    </span>
+
+                                    <span
+                                        v-if="option.is_correct"
+                                        class="ml-auto text-xs font-bold text-emerald-700"
+                                    >
+                                        Đúng
+                                    </span>
+                                </div>
+                            </div>
+
+                            <p
+                                v-if="item.question?.explanation"
+                                class="mt-4 rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-800"
+                            >
+                                <strong>Giải thích:</strong>
+                                {{ item.question.explanation }}
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </AuthenticatedLayout>
+</template>
