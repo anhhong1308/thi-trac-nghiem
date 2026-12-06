@@ -10,6 +10,7 @@ class ExamAttempt extends Model
 {
     protected $fillable = [
         'exam_id',
+        'variant_id',
         'user_id',
         'started_at',
         'expires_at',
@@ -25,25 +26,21 @@ class ExamAttempt extends Model
         'score' => 'decimal:2',
     ];
 
-    /**
-     * Lượt thi thuộc đề thi nào.
-     */
     public function exam(): BelongsTo
     {
         return $this->belongsTo(Exam::class);
     }
 
-    /**
-     * Sinh viên thực hiện lượt thi.
-     */
+    public function variant(): BelongsTo
+    {
+        return $this->belongsTo(ExamVariant::class, 'variant_id');
+    }
+
     public function student(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');
     }
 
-    /**
-     * Danh sách câu trả lời trong lượt thi.
-     */
     public function answers(): HasMany
     {
         return $this->hasMany(

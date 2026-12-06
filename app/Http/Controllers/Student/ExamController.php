@@ -7,6 +7,7 @@ use App\Models\Exam;
 use App\Models\ExamAttempt;
 use App\Models\ExamAttemptAnswer;
 use App\Models\ExamQuestion;
+use App\Models\ExamVariantQuestion;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -17,6 +18,9 @@ class ExamController extends Controller
 {
     /**
      * Danh sách đề thi đã xuất bản dành cho sinh viên.
+     *
+     * Đề thủ công: đếm câu hỏi trong exam_questions.
+     * Đề ma trận: đếm câu hỏi của mã đề đầu tiên.
      */
     public function index(Request $request)
     {
@@ -24,12 +28,32 @@ class ExamController extends Controller
             ->with([
                 'subject:id,name,code',
                 'creator:id,name',
+                'variants' => function ($query) {
+                    $query->orderBy('position')
+                        ->withCount('variantQuestions');
+                },
             ])
             ->withCount('questions')
             ->where('status', 'published')
             ->latest()
             ->paginate(9)
             ->withQueryString();
+
+        $exams->getCollection()->transform(function ($exam) {
+            if ($exam->variants->isNotEmpty()) {
+                $firstVariant = $exam->variants->first();
+
+                $exam->setAttribute(
+                    'questions_count',
+                    (int) $firstVariant->variant_questions_count
+                );
+            }
+
+            // Không cần gửi toàn bộ mã đề xuống trang danh sách.
+            $exam->unsetRelation('variants');
+
+            return $exam;
+        });
 
         return Inertia::render('Student/Exams/Index', [
             'exams' => $exams,
@@ -46,6 +70,7 @@ class ExamController extends Controller
                 'exam.subject:id,name,code',
                 'exam.creator:id,name',
                 'exam.examQuestions:id,exam_id',
+                'variant.variantQuestions:id,exam_variant_id,question_id',
                 'answers:id,exam_attempt_id,question_id,selected_option_ids,is_correct',
             ])
             ->where('user_id', Auth::id())
@@ -54,7 +79,9 @@ class ExamController extends Controller
             ->paginate(10)
             ->withQueryString()
             ->through(function ($attempt) {
-                $totalQuestions = $attempt->exam->examQuestions->count();
+                $totalQuestions = $attempt->variant_id
+                    ? ($attempt->variant?->variantQuestions->count() ?? 0)
+                    : $attempt->exam->examQuestions->count();
 
                 $correctCount = $attempt->answers
                     ->where('is_correct', true)
@@ -82,11 +109,19 @@ class ExamController extends Controller
                         'creator' => $attempt->exam->creator,
                     ],
 
+                    'variant_code' => $attempt->variant?->code,
+
                     'statistics' => [
                         'total_questions' => $totalQuestions,
                         'correct_count' => $correctCount,
-                        'incorrect_count' => max(0, $answeredCount - $correctCount),
-                        'unanswered_count' => max(0, $totalQuestions - $answeredCount),
+                        'incorrect_count' => max(
+                            0,
+                            $answeredCount - $correctCount
+                        ),
+                        'unanswered_count' => max(
+                            0,
+                            $totalQuestions - $answeredCount
+                        ),
                     ],
                 ];
             });
@@ -105,10 +140,24 @@ class ExamController extends Controller
             ->with([
                 'subject:id,name,code',
                 'creator:id,name',
+                'variants' => function ($query) {
+                    $query->orderBy('position')
+                        ->withCount('variantQuestions');
+                },
             ])
             ->withCount('questions')
             ->where('status', 'published')
             ->findOrFail($id);
+
+        // Mặc định là số câu của đề thi thủ công.
+        $questionsCount = (int) $exam->questions_count;
+
+        // Đề ma trận: lấy số câu của một mã đề.
+        if ($exam->variants->isNotEmpty()) {
+            $questionsCount = (int) $exam->variants
+                ->first()
+                ->variant_questions_count;
+        }
 
         return Inertia::render('Student/Exams/Show', [
             'exam' => [
@@ -117,7 +166,7 @@ class ExamController extends Controller
                 'description' => $exam->description,
                 'duration_minutes' => $exam->duration_minutes,
                 'total_score' => $exam->total_score,
-                'questions_count' => $exam->questions_count,
+                'questions_count' => $questionsCount,
                 'created_at' => $exam->created_at,
                 'subject' => $exam->subject,
                 'creator' => $exam->creator,
@@ -127,6 +176,10 @@ class ExamController extends Controller
 
     /**
      * Bắt đầu làm bài thi.
+     *
+     * Nếu đề có nhiều mã đề, hệ thống chọn ngẫu nhiên một mã đề.
+     * Mã đề được lưu vào lượt thi để đảm bảo sinh viên tải lại trang
+     * hoặc mất kết nối vẫn tiếp tục đúng mã đề ban đầu.
      */
     public function start($id)
     {
@@ -136,10 +189,23 @@ class ExamController extends Controller
                 ->lockForUpdate()
                 ->findOrFail($id);
 
-            if (!$exam->questions()->exists()) {
+            $variants = $exam->variants()
+                ->orderBy('position')
+                ->get();
+
+            if ($variants->isNotEmpty()) {
+                $hasQuestions = ExamVariantQuestion::query()
+                    ->where('exam_variant_id', $variants->first()->id)
+                    ->exists();
+            } else {
+                $hasQuestions = $exam->examQuestions()->exists();
+            }
+
+            if (!$hasQuestions) {
                 abort(422, 'Đề thi hiện chưa có câu hỏi.');
             }
 
+            // Kiểm tra lượt thi đang làm dở.
             $existingAttempt = ExamAttempt::query()
                 ->where('exam_id', $exam->id)
                 ->where('user_id', Auth::id())
@@ -153,14 +219,20 @@ class ExamController extends Controller
                     return $existingAttempt;
                 }
 
-                // Tự động chốt và chấm điểm lượt thi đã hết giờ.
+                // Tự động chốt lượt thi đã hết giờ.
                 $this->finalizeAttempt($existingAttempt->id, true);
             }
 
             $startedAt = now();
 
+            // Chọn ngẫu nhiên mã đề cho lượt thi mới.
+            $variant = $variants->isNotEmpty()
+                ? $variants->random()
+                : null;
+
             return ExamAttempt::create([
                 'exam_id' => $exam->id,
+                'variant_id' => $variant?->id,
                 'user_id' => Auth::id(),
                 'started_at' => $startedAt,
                 'expires_at' => $startedAt->copy()->addMinutes(
@@ -185,6 +257,8 @@ class ExamController extends Controller
             ->with([
                 'exam.subject:id,name,code',
                 'exam.examQuestions.question.options:id,question_id,content,position',
+                'variant.variantQuestions.question.options:id,question_id,content,position',
+                'variant.variantQuestions.optionOrders.questionOption',
                 'answers',
             ])
             ->where('user_id', Auth::id())
@@ -206,16 +280,30 @@ class ExamController extends Controller
                 ->with('success', 'Bài thi đã được tự động nộp.');
         }
 
-        $questions = $examAttempt->exam->examQuestions
-            ->map(function ($examQuestion) {
-                $question = $examQuestion->question;
+        $entries = $this->getQuestionEntries($examAttempt);
 
-                return [
-                    'id' => $question->id,
-                    'content' => $question->content,
-                    'type' => $question->type,
-                    'position' => $examQuestion->position,
-                    'options' => $question->options
+        $questions = $entries
+            ->map(function ($entry) {
+                $question = $entry['question'];
+                $optionOrders = $entry['option_orders'];
+
+                // Ưu tiên thứ tự phương án đã lưu riêng cho mã đề.
+                if ($optionOrders->isNotEmpty()) {
+                    $options = $optionOrders
+                        ->map(fn ($item) => $item->questionOption)
+                        ->filter()
+                        ->map(function ($option, $index) {
+                            return [
+                                'id' => $option->id,
+                                'content' => $option->content,
+                                'position' => $index + 1,
+                            ];
+                        })
+                        ->values();
+                } else {
+                    // Tương thích với đề cũ hoặc dữ liệu chưa có thứ tự phương án.
+                    $options = $question->options
+                        ->sortBy('position')
                         ->map(function ($option) {
                             return [
                                 'id' => $option->id,
@@ -223,7 +311,15 @@ class ExamController extends Controller
                                 'position' => $option->position,
                             ];
                         })
-                        ->values(),
+                        ->values();
+                }
+
+                return [
+                    'id' => $question->id,
+                    'content' => $question->content,
+                    'type' => $question->type,
+                    'position' => $entry['position'],
+                    'options' => $options,
                 ];
             })
             ->values();
@@ -253,6 +349,7 @@ class ExamController extends Controller
                 'title' => $examAttempt->exam->title,
                 'duration_minutes' => $examAttempt->exam->duration_minutes,
                 'subject' => $examAttempt->exam->subject,
+                'variant_code' => $examAttempt->variant?->code,
             ],
 
             'questions' => $questions,
@@ -266,8 +363,15 @@ class ExamController extends Controller
     public function saveAnswer(Request $request, $attempt)
     {
         $validated = $request->validate([
-            'question_id' => ['required', 'integer', 'exists:questions,id'],
-            'selected_option_ids' => ['present', 'array'],
+            'question_id' => [
+                'required',
+                'integer',
+                'exists:questions,id',
+            ],
+            'selected_option_ids' => [
+                'present',
+                'array',
+            ],
             'selected_option_ids.*' => [
                 'required',
                 'integer',
@@ -294,13 +398,29 @@ class ExamController extends Controller
                 ]);
             }
 
-            // Câu hỏi phải thuộc đề thi của lượt thi hiện tại.
-            $examQuestion = ExamQuestion::query()
-                ->where('exam_id', $examAttempt->exam_id)
-                ->where('question_id', $validated['question_id'])
-                ->first();
+            $questionId = (int) $validated['question_id'];
 
-            if (!$examQuestion) {
+            // Kiểm tra câu hỏi thuộc đúng mã đề của lượt thi.
+            if ($examAttempt->variant_id) {
+                $variantQuestion = ExamVariantQuestion::query()
+                    ->with('question')
+                    ->where('exam_variant_id', $examAttempt->variant_id)
+                    ->where('question_id', $questionId)
+                    ->first();
+
+                $question = $variantQuestion?->question;
+            } else {
+                // Tương thích với lượt thi cũ không có mã đề.
+                $examQuestion = ExamQuestion::query()
+                    ->with('question')
+                    ->where('exam_id', $examAttempt->exam_id)
+                    ->where('question_id', $questionId)
+                    ->first();
+
+                $question = $examQuestion?->question;
+            }
+
+            if (!$question) {
                 throw ValidationException::withMessages([
                     'question_id' => 'Câu hỏi không thuộc đề thi này.',
                 ]);
@@ -313,7 +433,7 @@ class ExamController extends Controller
 
             // Kiểm tra tất cả phương án được chọn thuộc câu hỏi.
             $validOptionCount = DB::table('question_options')
-                ->where('question_id', $validated['question_id'])
+                ->where('question_id', $questionId)
                 ->whereIn('id', $selectedIds)
                 ->count();
 
@@ -322,8 +442,6 @@ class ExamController extends Controller
                     'selected_option_ids' => 'Có phương án không thuộc câu hỏi.',
                 ]);
             }
-
-            $question = $examQuestion->question;
 
             // Câu hỏi một lựa chọn chỉ được chọn tối đa một phương án.
             if (
@@ -373,6 +491,8 @@ class ExamController extends Controller
                 'exam.subject:id,name,code',
                 'exam.creator:id,name',
                 'exam.examQuestions.question.options:id,question_id,content,is_correct,position',
+                'variant.variantQuestions.question.options:id,question_id,content,is_correct,position',
+                'variant.variantQuestions.optionOrders.questionOption',
                 'answers',
             ])
             ->where('user_id', Auth::id())
@@ -405,15 +525,16 @@ class ExamController extends Controller
         $incorrectCount = 0;
         $unansweredCount = 0;
 
-        $questions = $examAttempt->exam->examQuestions
-            ->sortBy('position')
-            ->map(function ($examQuestion) use (
+        $entries = $this->getQuestionEntries($examAttempt);
+
+        $questions = $entries
+            ->map(function ($entry) use (
                 $examAttempt,
                 &$correctCount,
                 &$incorrectCount,
                 &$unansweredCount
             ) {
-                $question = $examQuestion->question;
+                $question = $entry['question'];
 
                 $answer = $examAttempt->answers
                     ->firstWhere('question_id', $question->id);
@@ -434,18 +555,23 @@ class ExamController extends Controller
                     $incorrectCount++;
                 }
 
-                return [
-                    'id' => $question->id,
-                    'content' => $question->content,
-                    'type' => $question->type,
-                    'position' => $examQuestion->position,
-                    'score' => (float) $examQuestion->score,
-                    'score_awarded' => (float) ($answer?->score_awarded ?? 0),
-                    'is_correct' => $isCorrect,
-                    'is_unanswered' => $isUnanswered,
-                    'selected_option_ids' => $selectedIds,
+                $optionOrders = $entry['option_orders'];
 
-                    'options' => $question->options
+                if ($optionOrders->isNotEmpty()) {
+                    $options = $optionOrders
+                        ->map(fn ($item) => $item->questionOption)
+                        ->filter()
+                        ->map(function ($option, $index) {
+                            return [
+                                'id' => $option->id,
+                                'content' => $option->content,
+                                'position' => $index + 1,
+                                'is_correct' => (bool) $option->is_correct,
+                            ];
+                        })
+                        ->values();
+                } else {
+                    $options = $question->options
                         ->sortBy('position')
                         ->map(function ($option) {
                             return [
@@ -455,8 +581,20 @@ class ExamController extends Controller
                                 'is_correct' => (bool) $option->is_correct,
                             ];
                         })
-                        ->values(),
+                        ->values();
+                }
 
+                return [
+                    'id' => $question->id,
+                    'content' => $question->content,
+                    'type' => $question->type,
+                    'position' => $entry['position'],
+                    'score' => (float) $entry['score'],
+                    'score_awarded' => (float) ($answer?->score_awarded ?? 0),
+                    'is_correct' => $isCorrect,
+                    'is_unanswered' => $isUnanswered,
+                    'selected_option_ids' => $selectedIds,
+                    'options' => $options,
                     'explanation' => $question->explanation,
                 ];
             })
@@ -482,6 +620,7 @@ class ExamController extends Controller
                 'id' => $examAttempt->id,
                 'status' => $examAttempt->status,
                 'score' => $score,
+                'variant_code' => $examAttempt->variant?->code,
                 'started_at' => $examAttempt->started_at->toIso8601String(),
                 'submitted_at' => $examAttempt->submitted_at?->toIso8601String(),
                 'duration_seconds' => $durationSeconds,
@@ -511,13 +650,140 @@ class ExamController extends Controller
     }
 
     /**
+     * Lấy danh sách câu hỏi theo đúng thứ tự của mã đề.
+     *
+     * Với lượt thi cũ không có variant_id, sử dụng exam_questions.
+     */
+    private function getQuestionEntries(ExamAttempt $examAttempt)
+    {
+        if ($examAttempt->variant_id) {
+            $variant = $examAttempt->variant;
+
+            if (!$variant) {
+                abort(422, 'Không tìm thấy mã đề của lượt thi.');
+            }
+
+            $variantQuestions = $variant->variantQuestions()
+                ->with([
+                    'question.options',
+                    'optionOrders.questionOption',
+                ])
+                ->orderBy('position')
+                ->get();
+
+            return $variantQuestions->map(function ($item) {
+                return [
+                    'question' => $item->question,
+                    'position' => $item->position,
+                    'score' => $item->score,
+                    'option_orders' => $item->optionOrders,
+                ];
+            });
+        }
+
+        // Dữ liệu tương thích với các lượt thi trước khi có mã đề.
+        return $examAttempt->exam->examQuestions()
+            ->with('question.options')
+            ->orderBy('position')
+            ->get()
+            ->map(function ($item) {
+                return [
+                    'question' => $item->question,
+                    'position' => $item->position,
+                    'score' => $item->score,
+                    'option_orders' => collect(),
+                ];
+            });
+    }
+
+    /**
+     * Tính điểm một câu hỏi.
+     *
+     * single_choice: đúng hoàn toàn mới được điểm.
+     * multiple_choice: cho điểm từng phần theo công thức:
+     *
+     * max(0, min(S, ((C - 0.5 * W) / N) * S))
+     *
+     * C: số đáp án đúng được chọn.
+     * W: số đáp án sai được chọn.
+     * N: tổng số đáp án đúng.
+     * S: điểm tối đa của câu hỏi.
+     */
+    private function calculateQuestionScore(
+        $question,
+        array $selectedIds,
+        float $maxScore
+    ) {
+        $correctIds = $question->options
+            ->where('is_correct', true)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        $selectedIds = array_values(array_unique(array_map(
+            'intval',
+            $selectedIds
+        )));
+
+        sort($selectedIds);
+        sort($correctIds);
+
+        $isCorrect = count($correctIds) > 0
+            && $selectedIds === $correctIds;
+
+        if ($question->type === 'single_choice') {
+            return [
+                'is_correct' => $isCorrect,
+                'score_awarded' => $isCorrect ? $maxScore : 0,
+            ];
+        }
+
+        $numberOfCorrectOptions = count($correctIds);
+
+        if ($numberOfCorrectOptions === 0) {
+            return [
+                'is_correct' => false,
+                'score_awarded' => 0,
+            ];
+        }
+
+        $correctSelected = count(array_intersect(
+            $selectedIds,
+            $correctIds
+        ));
+
+        $wrongSelected = count(array_diff(
+            $selectedIds,
+            $correctIds
+        ));
+
+        $rawScore = (
+            ($correctSelected - 0.5 * $wrongSelected)
+            / $numberOfCorrectOptions
+        ) * $maxScore;
+
+        $scoreAwarded = max(
+            0,
+            min($maxScore, $rawScore)
+        );
+
+        return [
+            'is_correct' => $isCorrect,
+            'score_awarded' => round($scoreAwarded, 6),
+        ];
+    }
+
+    /**
      * Chốt lượt thi và tính điểm.
      *
      * $forceExpired = true: tự động nộp khi hết giờ.
      */
     private function finalizeAttempt($attemptId, $forceExpired = false)
     {
-        return DB::transaction(function () use ($attemptId, $forceExpired) {
+        return DB::transaction(function () use (
+            $attemptId,
+            $forceExpired
+        ) {
             $examAttempt = ExamAttempt::query()
                 ->where('user_id', Auth::id())
                 ->lockForUpdate()
@@ -531,41 +797,34 @@ class ExamController extends Controller
                 ];
             }
 
-            $isExpired = $forceExpired || $examAttempt->expires_at->isPast();
+            $isExpired = $forceExpired
+                || $examAttempt->expires_at->isPast();
 
-            $examAttempt->load([
-                'exam.examQuestions.question.options',
-                'answers',
-            ]);
+            $entries = $this->getQuestionEntries($examAttempt);
 
             $totalScore = 0;
 
-            foreach ($examAttempt->exam->examQuestions as $examQuestion) {
-                $question = $examQuestion->question;
+            foreach ($entries as $entry) {
+                $question = $entry['question'];
+                $maxScore = (float) $entry['score'];
 
-                $answer = $examAttempt->answers
-                    ->firstWhere('question_id', $question->id);
+                $answer = ExamAttemptAnswer::query()
+                    ->where('exam_attempt_id', $examAttempt->id)
+                    ->where('question_id', $question->id)
+                    ->first();
 
                 $selectedIds = array_map(
                     'intval',
                     $answer?->selected_option_ids ?? []
                 );
 
-                $correctIds = $question->options
-                    ->where('is_correct', true)
-                    ->pluck('id')
-                    ->map(fn ($id) => (int) $id)
-                    ->all();
+                $result = $this->calculateQuestionScore(
+                    $question,
+                    $selectedIds,
+                    $maxScore
+                );
 
-                sort($selectedIds);
-                sort($correctIds);
-
-                $isCorrect = count($correctIds) > 0
-                    && $selectedIds === $correctIds;
-
-                $scoreAwarded = $isCorrect
-                    ? (float) $examQuestion->score
-                    : 0;
+                $scoreAwarded = (float) $result['score_awarded'];
 
                 $totalScore += $scoreAwarded;
 
@@ -576,7 +835,7 @@ class ExamController extends Controller
                     ],
                     [
                         'selected_option_ids' => $selectedIds,
-                        'is_correct' => $isCorrect,
+                        'is_correct' => $result['is_correct'],
                         'score_awarded' => $scoreAwarded,
                     ]
                 );
@@ -591,8 +850,10 @@ class ExamController extends Controller
             return [
                 'exam_id' => $examAttempt->exam_id,
                 'message' => $isExpired
-                    ? 'Bài thi đã được tự động nộp và chấm điểm. Điểm của bạn: ' . number_format($totalScore, 2)
-                    : 'Nộp bài thành công. Điểm của bạn: ' . number_format($totalScore, 2),
+                    ? 'Bài thi đã được tự động nộp và chấm điểm. Điểm của bạn: '
+                        . number_format($totalScore, 2)
+                    : 'Nộp bài thành công. Điểm của bạn: '
+                        . number_format($totalScore, 2),
             ];
         });
     }

@@ -27,34 +27,22 @@ class Exam extends Model
         ];
     }
 
-    /**
-     * Môn học của đề thi.
-     */
     public function subject(): BelongsTo
     {
         return $this->belongsTo(Subject::class);
     }
 
-    /**
-     * Giảng viên tạo đề thi.
-     */
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
     }
 
-    /**
-     * Danh sách câu hỏi liên kết với đề thi.
-     */
     public function examQuestions(): HasMany
     {
         return $this->hasMany(ExamQuestion::class)
             ->orderBy('position');
     }
 
-    /**
-     * Danh sách câu hỏi trong đề thi.
-     */
     public function questions(): BelongsToMany
     {
         return $this->belongsToMany(
@@ -66,11 +54,14 @@ class Exam extends Model
             ->orderByPivot('position');
     }
 
-    /**
-     * Danh sách lượt thi của đề thi này.
-     */
     public function attempts(): HasMany
     {
         return $this->hasMany(ExamAttempt::class);
+    }
+
+    public function variants(): HasMany
+    {
+        return $this->hasMany(ExamVariant::class)
+            ->orderBy('position');
     }
 }

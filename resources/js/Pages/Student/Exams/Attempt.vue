@@ -37,7 +37,7 @@ const saveError = ref('');
 let timerInterval = null;
 let initialClientTime = Date.now();
 
-// Lưu bộ hẹn giờ và hàng đợi riêng cho từng câu hỏi.
+// Quản lý bộ hẹn giờ và hàng đợi lưu riêng cho từng câu hỏi.
 const saveTimers = {};
 const saveQueues = {};
 
@@ -57,7 +57,10 @@ const unansweredCount = computed(() => {
 
 const progress = computed(() => {
     if (!props.questions.length) return 0;
-    return Math.round((answeredCount.value / props.questions.length) * 100);
+
+    return Math.round(
+        (answeredCount.value / props.questions.length) * 100,
+    );
 });
 
 const formattedTime = computed(() => {
@@ -82,8 +85,6 @@ function getSaveStatus(questionId) {
 }
 
 function saveStatusText(questionId) {
-    const status = getSaveStatus(questionId);
-
     const labels = {
         idle: '',
         pending: 'Đang chờ lưu...',
@@ -92,9 +93,10 @@ function saveStatusText(questionId) {
         error: '⚠ Lưu thất bại',
     };
 
-    return labels[status] ?? '';
+    return labels[getSaveStatus(questionId)] ?? '';
 }
 
+// Lên lịch tự động lưu sau khi sinh viên chọn đáp án.
 function scheduleSave(questionId) {
     if (submitting.value) return;
 
@@ -105,28 +107,36 @@ function scheduleSave(questionId) {
         clearTimeout(saveTimers[questionId]);
     }
 
-    // Đợi người dùng chọn xong rồi mới gửi yêu cầu lưu.
     saveTimers[questionId] = setTimeout(() => {
         delete saveTimers[questionId];
+
         persistAnswer(questionId);
     }, 350);
 }
 
-async function persistAnswer(questionId) {
-    if (submitting.value) return false;
+// Gửi đáp án lên máy chủ.
+// force = true cho phép lưu trong quá trình chuẩn bị nộp bài.
+async function persistAnswer(questionId, force = false) {
+    if (submitting.value && !force) {
+        return false;
+    }
 
     const selectedOptionIds = [...getSelected(questionId)];
 
     saveStatuses.value[questionId] = 'saving';
 
-    // Các yêu cầu lưu cùng một câu được thực hiện tuần tự.
-    const previousRequest = saveQueues[questionId] ?? Promise.resolve();
+    // Đảm bảo các yêu cầu lưu cùng câu hỏi chạy tuần tự.
+    const previousRequest =
+        saveQueues[questionId] ?? Promise.resolve();
 
     const request = previousRequest
         .catch(() => {})
         .then(() => {
             return axios.post(
-                route('student.attempts.answers.store', props.attempt.id),
+                route(
+                    'student.attempts.answers.store',
+                    props.attempt.id,
+                ),
                 {
                     question_id: questionId,
                     selected_option_ids: selectedOptionIds,
@@ -139,12 +149,13 @@ async function persistAnswer(questionId) {
     try {
         await request;
 
-        // Chỉ hiển thị đã lưu nếu dữ liệu hiện tại vẫn giống dữ liệu vừa gửi.
         const current = getSelected(questionId);
 
         const unchanged =
             JSON.stringify([...current].sort((a, b) => a - b)) ===
-            JSON.stringify([...selectedOptionIds].sort((a, b) => a - b));
+            JSON.stringify(
+                [...selectedOptionIds].sort((a, b) => a - b),
+            );
 
         if (unchanged) {
             saveStatuses.value[questionId] = 'saved';
@@ -157,10 +168,13 @@ async function persistAnswer(questionId) {
 
         const unchanged =
             JSON.stringify([...current].sort((a, b) => a - b)) ===
-            JSON.stringify([...selectedOptionIds].sort((a, b) => a - b));
+            JSON.stringify(
+                [...selectedOptionIds].sort((a, b) => a - b),
+            );
 
         if (unchanged) {
             saveStatuses.value[questionId] = 'error';
+
             saveError.value =
                 error.response?.data?.message ||
                 'Không thể lưu đáp án. Vui lòng kiểm tra kết nối mạng và thử lại.';
@@ -170,6 +184,7 @@ async function persistAnswer(questionId) {
     }
 }
 
+// Chọn hoặc bỏ chọn đáp án.
 function chooseOption(question, optionId) {
     if (submitting.value) return;
 
@@ -183,13 +198,16 @@ function chooseOption(question, optionId) {
             (id) => id !== optionId,
         );
     } else {
-        selectedAnswers.value[question.id] = [...current, optionId];
+        selectedAnswers.value[question.id] = [
+            ...current,
+            optionId,
+        ];
     }
 
-    // Tự động lưu đáp án sau khi thay đổi.
     scheduleSave(question.id);
 }
 
+// Đánh dấu câu hỏi cần xem lại.
 function toggleMark(questionId) {
     if (markedQuestions.value.includes(questionId)) {
         markedQuestions.value = markedQuestions.value.filter(
@@ -200,12 +218,17 @@ function toggleMark(questionId) {
     }
 }
 
+// Chuyển đến câu hỏi khác.
 function goToQuestion(index) {
-    if (index >= 0 && index < props.questions.length) {
+    if (
+        index >= 0 &&
+        index < props.questions.length
+    ) {
         currentIndex.value = index;
     }
 }
 
+// Khôi phục đáp án đã lưu từ máy chủ.
 function initializeAnswers() {
     props.answers.forEach((answer) => {
         selectedAnswers.value[answer.question_id] =
@@ -221,7 +244,8 @@ function initializeAnswers() {
     });
 }
 
-// Đảm bảo các đáp án đang chờ được gửi lên máy chủ trước khi nộp.
+// Hủy timer và lưu tất cả đáp án đang chờ.
+// Hàm này phải chạy được ngay cả khi submitting = true.
 async function flushPendingSaves() {
     const tasks = [];
 
@@ -240,11 +264,18 @@ async function flushPendingSaves() {
             status === 'pending' ||
             status === 'error'
         ) {
-            tasks.push(persistAnswer(questionId));
-        } else if (status === 'saving' && saveQueues[questionId]) {
+            tasks.push(
+                persistAnswer(questionId, true),
+            );
+        } else if (
+            status === 'saving' &&
+            saveQueues[questionId]
+        ) {
             tasks.push(
                 saveQueues[questionId]
-                    .then(() => getSaveStatus(questionId) === 'saved')
+                    .then(() => {
+                        return getSaveStatus(questionId) === 'saved';
+                    })
                     .catch(() => false),
             );
         }
@@ -255,51 +286,78 @@ async function flushPendingSaves() {
     return results.every((result) => result === true);
 }
 
+// Đồng bộ đồng hồ dựa trên thời gian máy chủ.
 function updateCountdown() {
-    const expiresAt = new Date(props.attempt.expires_at).getTime();
-    const serverNow = new Date(props.attempt.server_now).getTime();
+    const expiresAt = new Date(
+        props.attempt.expires_at,
+    ).getTime();
+
+    const serverNow = new Date(
+        props.attempt.server_now,
+    ).getTime();
+
     const clientNow = Date.now();
 
-    // Đồng bộ theo mốc thời gian máy chủ.
-    const estimatedServerNow = serverNow + (clientNow - initialClientTime);
+    const estimatedServerNow =
+        serverNow + (clientNow - initialClientTime);
 
     remainingSeconds.value = Math.max(
         0,
-        Math.ceil((expiresAt - estimatedServerNow) / 1000),
+        Math.ceil(
+            (expiresAt - estimatedServerNow) / 1000,
+        ),
     );
 
-    if (remainingSeconds.value <= 0 && !submitting.value) {
+    // Hết giờ thì tự động nộp bài.
+    if (
+        remainingSeconds.value <= 0 &&
+        !submitting.value
+    ) {
         submitExam(true);
     }
 }
 
+// Nộp bài.
+// autoSubmit = true: tự động nộp khi hết giờ.
+// autoSubmit = false: sinh viên chủ động xác nhận nộp.
 async function submitExam(autoSubmit = false) {
     if (submitting.value) return;
 
-    if (!autoSubmit && !showSubmitConfirm.value) {
+    if (
+        !autoSubmit &&
+        !showSubmitConfirm.value
+    ) {
         showSubmitConfirm.value = true;
         return;
     }
 
+    // Khóa thao tác chọn đáp án trong khi đồng bộ.
     submitting.value = true;
     saveError.value = '';
 
-    // Chờ các đáp án chưa lưu được gửi lên máy chủ.
+    // Chờ các đáp án đang chờ được lưu lên máy chủ.
     const allSaved = await flushPendingSaves();
 
-    // Nếu người dùng chủ động nộp mà lưu thất bại, cho phép thử lại.
+    // Nộp chủ động: không tiếp tục nếu còn đáp án lưu thất bại.
     if (!allSaved && !autoSubmit) {
         submitting.value = false;
+
         saveError.value =
-            'Một số đáp án chưa được lưu. Vui lòng kiểm tra kết nối và thử nộp lại.';
+            'Một số đáp án chưa được lưu. Vui lòng kiểm tra kết nối mạng và thử nộp lại.';
+
         return;
     }
 
+    // Hết giờ vẫn phải gửi yêu cầu nộp bài.
     router.post(
-        route('student.attempts.submit', props.attempt.id),
+        route(
+            'student.attempts.submit',
+            props.attempt.id,
+        ),
         {},
         {
             preserveScroll: true,
+
             onFinish: () => {
                 submitting.value = false;
                 showSubmitConfirm.value = false;
@@ -314,7 +372,11 @@ onMounted(() => {
     initialClientTime = Date.now();
 
     updateCountdown();
-    timerInterval = setInterval(updateCountdown, 1000);
+
+    timerInterval = setInterval(
+        updateCountdown,
+        1000,
+    );
 });
 
 onBeforeUnmount(() => {
@@ -338,9 +400,19 @@ onBeforeUnmount(() => {
                 <!-- Header -->
                 <div class="mb-6 flex flex-col justify-between gap-4 rounded-3xl border border-sky-100 bg-white p-5 shadow-sm md:flex-row md:items-center">
                     <div>
-                        <div class="mb-2 flex items-center gap-2 text-sm font-semibold text-sky-600">
-                            <span class="rounded-full bg-sky-100 px-3 py-1">EDUEXAM</span>
+                        <div class="mb-2 flex flex-wrap items-center gap-2 text-sm font-semibold text-sky-600">
+                            <span class="rounded-full bg-sky-100 px-3 py-1">
+                                EDUEXAM
+                            </span>
+
                             <span>Phòng thi trực tuyến</span>
+
+                            <span
+                                v-if="exam.variant_code"
+                                class="rounded-full bg-violet-100 px-3 py-1 text-violet-700"
+                            >
+                                Mã đề {{ exam.variant_code }}
+                            </span>
                         </div>
 
                         <h1 class="text-2xl font-extrabold text-slate-800">
@@ -361,6 +433,7 @@ onBeforeUnmount(() => {
                             <p class="text-xs font-semibold text-slate-500">
                                 Thời gian còn lại
                             </p>
+
                             <p
                                 class="text-2xl font-black tabular-nums"
                                 :class="timerIsLow ? 'text-red-600' : 'text-sky-700'"
@@ -378,6 +451,7 @@ onBeforeUnmount(() => {
                             <h2 class="font-bold text-slate-800">
                                 Tiến độ làm bài
                             </h2>
+
                             <p class="mt-1 text-sm text-slate-500">
                                 Đã hoàn thành {{ answeredCount }}/{{ questions.length }} câu hỏi
                             </p>
@@ -419,7 +493,11 @@ onBeforeUnmount(() => {
                                     </span>
 
                                     <span class="rounded-xl bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-600">
-                                        {{ currentQuestion.type === 'multiple_choice' ? 'Chọn nhiều đáp án' : 'Chọn một đáp án' }}
+                                        {{
+                                            currentQuestion.type === 'multiple_choice'
+                                                ? 'Chọn nhiều đáp án'
+                                                : 'Chọn một đáp án'
+                                        }}
                                     </span>
                                 </div>
 
@@ -432,7 +510,11 @@ onBeforeUnmount(() => {
                                         ? 'bg-amber-100 text-amber-700'
                                         : 'bg-slate-100 text-slate-600 hover:bg-amber-50'"
                                 >
-                                    {{ markedQuestions.includes(currentQuestion.id) ? '★ Đã đánh dấu' : '☆ Đánh dấu' }}
+                                    {{
+                                        markedQuestions.includes(currentQuestion.id)
+                                            ? '★ Đã đánh dấu'
+                                            : '☆ Đánh dấu'
+                                    }}
                                 </button>
                             </div>
 
@@ -454,6 +536,7 @@ onBeforeUnmount(() => {
                                 {{ currentQuestion.content }}
                             </h2>
 
+                            <!-- Options -->
                             <div class="space-y-3">
                                 <button
                                     v-for="(option, index) in currentQuestion.options"
@@ -488,6 +571,7 @@ onBeforeUnmount(() => {
                                 </button>
                             </div>
 
+                            <!-- Navigation -->
                             <div class="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-6">
                                 <button
                                     type="button"
@@ -524,6 +608,7 @@ onBeforeUnmount(() => {
                     <!-- Sidebar -->
                     <div class="space-y-6 lg:col-span-4">
 
+                        <!-- Question navigation -->
                         <div class="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm">
                             <h3 class="mb-4 font-extrabold text-slate-800">
                                 Bảng câu hỏi
@@ -534,10 +619,12 @@ onBeforeUnmount(() => {
                                     <span class="h-3 w-3 rounded bg-emerald-400"></span>
                                     Đã làm
                                 </div>
+
                                 <div class="flex items-center gap-2">
                                     <span class="h-3 w-3 rounded bg-slate-200"></span>
                                     Chưa làm
                                 </div>
+
                                 <div class="flex items-center gap-2">
                                     <span class="h-3 w-3 rounded bg-amber-400"></span>
                                     Đánh dấu
@@ -555,6 +642,7 @@ onBeforeUnmount(() => {
                                         currentIndex === index
                                             ? 'ring-2 ring-sky-500 ring-offset-2'
                                             : '',
+
                                         markedQuestions.includes(question.id)
                                             ? 'bg-amber-100 text-amber-700'
                                             : getSelected(question.id).length
@@ -567,6 +655,7 @@ onBeforeUnmount(() => {
                             </div>
                         </div>
 
+                        <!-- Summary -->
                         <div class="rounded-3xl border border-slate-100 bg-white p-5 shadow-sm">
                             <h3 class="mb-4 font-extrabold text-slate-800">
                                 Tổng kết bài làm
@@ -574,18 +663,33 @@ onBeforeUnmount(() => {
 
                             <div class="space-y-3">
                                 <div class="flex items-center justify-between rounded-xl bg-emerald-50 p-3">
-                                    <span class="text-sm font-medium text-emerald-700">Đã trả lời</span>
-                                    <strong class="text-emerald-700">{{ answeredCount }}</strong>
+                                    <span class="text-sm font-medium text-emerald-700">
+                                        Đã trả lời
+                                    </span>
+
+                                    <strong class="text-emerald-700">
+                                        {{ answeredCount }}
+                                    </strong>
                                 </div>
 
                                 <div class="flex items-center justify-between rounded-xl bg-slate-50 p-3">
-                                    <span class="text-sm font-medium text-slate-600">Chưa trả lời</span>
-                                    <strong class="text-slate-700">{{ unansweredCount }}</strong>
+                                    <span class="text-sm font-medium text-slate-600">
+                                        Chưa trả lời
+                                    </span>
+
+                                    <strong class="text-slate-700">
+                                        {{ unansweredCount }}
+                                    </strong>
                                 </div>
 
                                 <div class="flex items-center justify-between rounded-xl bg-amber-50 p-3">
-                                    <span class="text-sm font-medium text-amber-700">Đánh dấu xem lại</span>
-                                    <strong class="text-amber-700">{{ markedQuestions.length }}</strong>
+                                    <span class="text-sm font-medium text-amber-700">
+                                        Đánh dấu xem lại
+                                    </span>
+
+                                    <strong class="text-amber-700">
+                                        {{ markedQuestions.length }}
+                                    </strong>
                                 </div>
                             </div>
 
@@ -621,10 +725,13 @@ onBeforeUnmount(() => {
                         </h2>
 
                         <p class="mt-3 text-center text-sm leading-6 text-slate-500">
-                            Bạn đã trả lời {{ answeredCount }}/{{ questions.length }} câu.
+                            Bạn đã trả lời
+                            {{ answeredCount }}/{{ questions.length }} câu.
+
                             <span v-if="unansweredCount > 0">
                                 Còn {{ unansweredCount }} câu chưa trả lời.
                             </span>
+
                             Sau khi nộp, bạn sẽ không thể tiếp tục làm bài.
                         </p>
 
@@ -640,11 +747,15 @@ onBeforeUnmount(() => {
 
                             <button
                                 type="button"
-                                @click="submitExam(true)"
+                                @click="submitExam(false)"
                                 :disabled="submitting"
                                 class="flex-1 rounded-xl bg-emerald-500 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
                             >
-                                {{ submitting ? 'Đang lưu và nộp...' : 'Xác nhận nộp' }}
+                                {{
+                                    submitting
+                                        ? 'Đang lưu và nộp...'
+                                        : 'Xác nhận nộp'
+                                }}
                             </button>
                         </div>
                     </div>

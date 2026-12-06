@@ -3,34 +3,70 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 
-defineProps({
+const props = defineProps({
     exam: {
         type: Object,
         required: true,
     },
 });
 
+const isMatrixExam = (exam) => {
+    return (exam.variants || []).length > 0;
+};
+
+const getQuestionCount = (exam) => {
+    if (isMatrixExam(exam)) {
+        return exam.variants?.[0]?.variant_questions?.length || 0;
+    }
+
+    return exam.exam_questions?.length || 0;
+};
+
+const hasQuestions = (exam) => {
+    if (isMatrixExam(exam)) {
+        return exam.variants.some(
+            (variant) => (variant.variant_questions || []).length > 0
+        );
+    }
+
+    return (exam.exam_questions || []).length > 0;
+};
+
+const getOptions = (item) => {
+    // Đề ma trận: sử dụng thứ tự đáp án đã lưu riêng cho từng mã đề.
+    if (item.option_orders?.length) {
+        return item.option_orders
+            .map((order) => order.question_option)
+            .filter(Boolean);
+    }
+
+    // Đề thủ công: sử dụng thứ tự đáp án gốc.
+    return item.question?.options || [];
+};
+
 const formatQuestionScore = (score) => {
     return Number(score || 0).toLocaleString('vi-VN', {
-        minimumFractionDigits: 6,
+        minimumFractionDigits: 2,
         maximumFractionDigits: 6,
     });
 };
 
-// Cập nhật trạng thái đề thi
 const updateExamStatus = (exam) => {
     let newStatus;
     let confirmMessage;
 
     if (exam.status === 'draft') {
         newStatus = 'published';
-        confirmMessage = 'Bạn có chắc chắn muốn xuất bản đề thi này không? Sinh viên sẽ có thể nhìn thấy đề thi.';
+        confirmMessage =
+            'Bạn có chắc chắn muốn xuất bản đề thi này không? Sinh viên sẽ có thể nhìn thấy đề thi.';
     } else if (exam.status === 'published') {
         newStatus = 'closed';
-        confirmMessage = 'Bạn có chắc chắn muốn đóng đề thi này không? Sinh viên sẽ không thể tiếp tục bắt đầu làm bài.';
+        confirmMessage =
+            'Bạn có chắc chắn muốn đóng đề thi này không? Sinh viên sẽ không thể tiếp tục bắt đầu làm bài.';
     } else if (exam.status === 'closed') {
         newStatus = 'published';
-        confirmMessage = 'Bạn có chắc chắn muốn mở lại đề thi này không?';
+        confirmMessage =
+            'Bạn có chắc chắn muốn mở lại đề thi này không?';
     } else {
         return;
     }
@@ -76,15 +112,7 @@ const updateExamStatus = (exam) => {
 
                     <div class="flex flex-wrap gap-3">
                         <Link
-                            v-if="exam.status === 'draft'"
-                            :href="route('teacher.exams.edit', exam.id)"
-                            class="rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-violet-700"
-                        >
-                            Chỉnh sửa
-                        </Link>
-
-                        <Link
-                            v-if="exam.status === 'closed'"
+                            v-if="!isMatrixExam(exam) && ['draft', 'closed'].includes(exam.status)"
                             :href="route('teacher.exams.edit', exam.id)"
                             class="rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-violet-700"
                         >
@@ -95,7 +123,7 @@ const updateExamStatus = (exam) => {
                             v-if="exam.status === 'draft'"
                             type="button"
                             @click="updateExamStatus(exam)"
-                            :disabled="!exam.exam_questions?.length"
+                            :disabled="!hasQuestions(exam)"
                             class="rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:from-emerald-600 hover:to-teal-600 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                             🚀 Xuất bản đề thi
@@ -143,6 +171,20 @@ const updateExamStatus = (exam) => {
                                     ({{ exam.subject.code }})
                                 </span>
                             </p>
+
+                            <span
+                                v-if="isMatrixExam(exam)"
+                                class="mt-3 inline-flex rounded-full bg-violet-100 px-3 py-1 text-xs font-bold text-violet-700"
+                            >
+                                Đề thi tạo theo ma trận
+                            </span>
+
+                            <span
+                                v-else
+                                class="mt-3 inline-flex rounded-full bg-sky-100 px-3 py-1 text-xs font-bold text-sky-700"
+                            >
+                                Đề thi thủ công
+                            </span>
                         </div>
 
                         <span
@@ -172,7 +214,7 @@ const updateExamStatus = (exam) => {
                         {{ exam.description }}
                     </p>
 
-                    <div class="mt-6 grid gap-4 sm:grid-cols-3">
+                    <div class="mt-6 grid gap-4 sm:grid-cols-4">
                         <div class="rounded-xl bg-sky-50 p-4">
                             <p class="text-sm text-sky-600">
                                 Thời gian làm bài
@@ -185,11 +227,21 @@ const updateExamStatus = (exam) => {
 
                         <div class="rounded-xl bg-violet-50 p-4">
                             <p class="text-sm text-violet-600">
-                                Số câu hỏi
+                                Số câu mỗi mã đề
                             </p>
 
                             <p class="mt-1 text-2xl font-bold text-violet-800">
-                                {{ exam.exam_questions?.length || 0 }}
+                                {{ getQuestionCount(exam) }}
+                            </p>
+                        </div>
+
+                        <div class="rounded-xl bg-pink-50 p-4">
+                            <p class="text-sm text-pink-600">
+                                Số mã đề
+                            </p>
+
+                            <p class="mt-1 text-2xl font-bold text-pink-800">
+                                {{ isMatrixExam(exam) ? exam.variants.length : 1 }}
                             </p>
                         </div>
 
@@ -199,7 +251,10 @@ const updateExamStatus = (exam) => {
                             </p>
 
                             <p class="mt-1 text-2xl font-bold text-emerald-800">
-                                10,00 / 10
+                                {{ Number(exam.total_score || 10).toLocaleString('vi-VN', {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2
+                                }) }} / 10
                             </p>
                         </div>
                     </div>
@@ -207,13 +262,23 @@ const updateExamStatus = (exam) => {
                     <div class="mt-4 rounded-xl border border-violet-100 bg-violet-50 p-4">
                         <p class="text-sm leading-6 text-violet-800">
                             <strong>Cách tính điểm:</strong>
-                            Tổng điểm đề thi luôn là 10 điểm. Điểm được chia đều
-                            cho tất cả câu hỏi trong đề thi. Khi thay đổi số lượng
-                            câu hỏi, điểm mỗi câu sẽ tự động được tính lại.
+                            Tổng điểm đề thi là 10 điểm. Điểm được phân bổ cho
+                            từng câu hỏi theo số lượng câu trong mỗi mã đề.
                         </p>
                     </div>
 
-                    <!-- Status guide -->
+                    <div
+                        v-if="isMatrixExam(exam)"
+                        class="mt-4 rounded-xl border border-sky-200 bg-sky-50 p-4"
+                    >
+                        <p class="text-sm leading-6 text-sky-800">
+                            <strong>Đề thi ma trận:</strong>
+                            Hệ thống tạo nhiều mã đề với thứ tự câu hỏi và đáp án
+                            được xáo trộn độc lập. Sinh viên sẽ được phân công một
+                            mã đề khi bắt đầu làm bài.
+                        </p>
+                    </div>
+
                     <div
                         v-if="exam.status === 'draft'"
                         class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4"
@@ -231,8 +296,7 @@ const updateExamStatus = (exam) => {
                     >
                         <p class="text-sm leading-6 text-emerald-800">
                             <strong>Đề thi đã được xuất bản.</strong>
-                            Đề thi sẵn sàng để sinh viên truy cập khi chức năng làm bài
-                            được triển khai.
+                            Đề thi đã sẵn sàng cho sinh viên truy cập.
                         </p>
                     </div>
 
@@ -248,8 +312,133 @@ const updateExamStatus = (exam) => {
                     </div>
                 </div>
 
-                <!-- Questions -->
-                <div class="rounded-2xl border border-violet-100 bg-white p-6 shadow-sm">
+                <!-- Matrix exam questions -->
+                <template v-if="isMatrixExam(exam)">
+                    <div class="mb-5">
+                        <h2 class="text-xl font-bold text-slate-800">
+                            Danh sách mã đề
+                        </h2>
+
+                        <p class="mt-1 text-sm text-slate-500">
+                            Kiểm tra câu hỏi và thứ tự đáp án của từng mã đề.
+                        </p>
+                    </div>
+
+                    <div
+                        v-for="variant in exam.variants"
+                        :key="variant.id"
+                        class="mb-6 overflow-hidden rounded-2xl border border-violet-100 bg-white shadow-sm"
+                    >
+                        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-violet-100 bg-gradient-to-r from-violet-50 to-sky-50 px-6 py-5">
+                            <div>
+                                <h3 class="text-xl font-bold text-violet-800">
+                                    Mã đề {{ variant.code }}
+                                </h3>
+
+                                <p class="mt-1 text-sm text-slate-500">
+                                    {{ variant.variant_questions?.length || 0 }} câu hỏi
+                                </p>
+                            </div>
+
+                            <span class="rounded-xl bg-white px-4 py-2 text-sm font-bold text-violet-700 shadow-sm">
+                                Tổng điểm: 10,00
+                            </span>
+                        </div>
+
+                        <div class="space-y-5 p-6">
+                            <div
+                                v-if="!variant.variant_questions?.length"
+                                class="rounded-xl bg-slate-50 p-8 text-center text-slate-500"
+                            >
+                                Mã đề này chưa có câu hỏi.
+                            </div>
+
+                            <div
+                                v-for="(item, index) in variant.variant_questions"
+                                :key="item.id"
+                                class="rounded-xl border border-slate-200 p-5"
+                            >
+                                <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                                    <span class="rounded-lg bg-sky-100 px-3 py-1 text-sm font-bold text-sky-700">
+                                        Câu {{ index + 1 }}
+                                    </span>
+
+                                    <span class="rounded-lg bg-violet-50 px-3 py-2 text-sm font-bold text-violet-700">
+                                        {{ formatQuestionScore(item.score) }} điểm
+                                    </span>
+                                </div>
+
+                                <p class="font-medium leading-7 text-slate-800">
+                                    {{ item.question?.content || 'Nội dung câu hỏi không tồn tại.' }}
+                                </p>
+
+                                <div class="mt-2 flex flex-wrap gap-2 text-xs">
+                                    <span
+                                        v-if="item.question?.chapter"
+                                        class="rounded-full bg-orange-50 px-3 py-1 text-orange-700"
+                                    >
+                                        {{ item.question.chapter.name }}
+                                    </span>
+
+                                    <span
+                                        v-if="item.question?.bloom_level"
+                                        class="rounded-full bg-violet-50 px-3 py-1 text-violet-700"
+                                    >
+                                        {{ item.question.bloom_level.name }}
+                                    </span>
+                                </div>
+
+                                <div
+                                    v-if="getOptions(item).length"
+                                    class="mt-4 grid gap-3 sm:grid-cols-2"
+                                >
+                                    <div
+                                        v-for="(option, optionIndex) in getOptions(item)"
+                                        :key="option.id"
+                                        class="flex items-start gap-3 rounded-lg border p-3"
+                                        :class="option.is_correct
+                                            ? 'border-emerald-200 bg-emerald-50'
+                                            : 'border-slate-100 bg-slate-50'"
+                                    >
+                                        <span
+                                            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold"
+                                            :class="option.is_correct
+                                                ? 'bg-emerald-200 text-emerald-800'
+                                                : 'bg-slate-200 text-slate-600'"
+                                        >
+                                            {{ String.fromCharCode(65 + optionIndex) }}
+                                        </span>
+
+                                        <span class="text-sm leading-6 text-slate-700">
+                                            {{ option.content }}
+                                        </span>
+
+                                        <span
+                                            v-if="option.is_correct"
+                                            class="ml-auto text-xs font-bold text-emerald-700"
+                                        >
+                                            Đúng
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <p
+                                    v-if="item.question?.explanation"
+                                    class="mt-4 rounded-lg bg-amber-50 p-3 text-sm leading-6 text-amber-800"
+                                >
+                                    <strong>Giải thích:</strong>
+                                    {{ item.question.explanation }}
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+
+                <!-- Manual exam questions -->
+                <div
+                    v-else
+                    class="rounded-2xl border border-violet-100 bg-white p-6 shadow-sm"
+                >
                     <div class="mb-6">
                         <h2 class="text-xl font-bold text-slate-800">
                             Danh sách câu hỏi
@@ -304,11 +493,11 @@ const updateExamStatus = (exam) => {
                             </div>
 
                             <div
-                                v-if="item.question?.options?.length"
+                                v-if="getOptions(item).length"
                                 class="mt-4 grid gap-3 sm:grid-cols-2"
                             >
                                 <div
-                                    v-for="(option, optionIndex) in item.question.options"
+                                    v-for="(option, optionIndex) in getOptions(item)"
                                     :key="option.id"
                                     class="flex items-start gap-3 rounded-lg border p-3"
                                     :class="option.is_correct
