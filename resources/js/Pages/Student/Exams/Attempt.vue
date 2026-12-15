@@ -6,23 +6,13 @@ import axios from 'axios';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 const props = defineProps({
-    attempt: {
-        type: Object,
-        required: true,
-    },
-    exam: {
-        type: Object,
-        required: true,
-    },
-    questions: {
-        type: Array,
-        default: () => [],
-    },
-    answers: {
-        type: Array,
-        default: () => [],
-    },
+    attempt: { type: Object, required: true },
+    exam: { type: Object, required: true },
+    questions: { type: Array, default: () => [] },
+    answers: { type: Array, default: () => [] },
 });
+
+// ==================== TRẠNG THÁI ====================
 
 const selectedAnswers = ref({});
 const currentIndex = ref(0);
@@ -34,20 +24,33 @@ const showSubmitConfirm = ref(false);
 const saveStatuses = ref({});
 const saveError = ref('');
 
+const isFullscreen = ref(false);
+const hasEnteredFullscreen = ref(false);
+const wasTabHidden = ref(false);
+
+const autoSubmitRequested = ref(false);
+const autoSubmitSucceeded = ref(false);
+const autoSubmitRetrying = ref(false);
+
+let autoSubmitReason = 'tab_hidden';
 let timerInterval = null;
 let initialClientTime = Date.now();
 
-// Quản lý bộ hẹn giờ và hàng đợi lưu riêng cho từng câu hỏi.
 const saveTimers = {};
 const saveQueues = {};
+
+const draftStorageKey =
+    `eduexam_attempt_${props.attempt.id}_drafts`;
+
+// ==================== COMPUTED ====================
 
 const currentQuestion = computed(() => {
     return props.questions[currentIndex.value] ?? null;
 });
 
 const answeredCount = computed(() => {
-    return Object.values(selectedAnswers.value).filter(
-        (answer) => answer.length > 0,
+    return props.questions.filter(
+        (question) => getSelected(question.id).length > 0,
     ).length;
 });
 
@@ -72,12 +75,22 @@ const formattedTime = computed(() => {
 
 const timerIsLow = computed(() => remainingSeconds.value <= 300);
 
+// ==================== HÀM TIỆN ÍCH ====================
+
 function getSelected(questionId) {
     return selectedAnswers.value[questionId] ?? [];
 }
 
 function isSelected(questionId, optionId) {
-    return getSelected(questionId).includes(optionId);
+    return getSelected(questionId).some(
+        (id) => String(id) === String(optionId),
+    );
+}
+
+function normalizeOptionIds(ids) {
+    return [...ids]
+        .map((id) => String(id))
+        .sort();
 }
 
 function getSaveStatus(questionId) {
@@ -96,7 +109,192 @@ function saveStatusText(questionId) {
     return labels[getSaveStatus(questionId)] ?? '';
 }
 
-// Lên lịch tự động lưu sau khi sinh viên chọn đáp án.
+// ==================== GIÁM SÁT LƯỢT THI ====================
+
+async function sendMonitoringEvent(eventType) {
+    try {
+        await axios.post(
+            route('student.attempts.events.store', props.attempt.id),
+            {
+                event_type: eventType,
+            },
+            {
+                timeout: 2000,
+            },
+        );
+
+        return true;
+    } catch (error) {
+        console.warn(
+            'Không thể gửi sự kiện giám sát:',
+            eventType,
+            error,
+        );
+
+        return false;
+    }
+}
+
+// ==================== THEO DÕI CHUYỂN TAB ====================
+
+async function handleVisibilityChange() {
+    if (document.hidden) {
+        if (
+            wasTabHidden.value ||
+            submitting.value ||
+            autoSubmitSucceeded.value
+        ) {
+            return;
+        }
+
+        wasTabHidden.value = true;
+        autoSubmitRequested.value = true;
+        autoSubmitReason = 'tab_hidden';
+
+        // Gửi sự kiện chuyển tab trước khi nộp bài.
+        await sendMonitoringEvent('tab_hidden');
+
+        if (!submitting.value && !autoSubmitSucceeded.value) {
+            submitExam(true, 'tab_hidden');
+        }
+
+        return;
+    }
+
+    if (wasTabHidden.value) {
+        wasTabHidden.value = false;
+
+        if (!submitting.value && !autoSubmitSucceeded.value) {
+            await sendMonitoringEvent('tab_visible');
+        }
+
+        // Thử nộp lại nếu lần trước thất bại do mất mạng.
+        if (
+            autoSubmitRequested.value &&
+            !autoSubmitSucceeded.value &&
+            !submitting.value
+        ) {
+            autoSubmitRetrying.value = true;
+
+            submitExam(true, autoSubmitReason);
+        }
+    }
+}
+
+// ==================== TOÀN MÀN HÌNH ====================
+
+function handleFullscreenChange() {
+    const currentlyFullscreen = Boolean(
+        document.fullscreenElement,
+    );
+
+    isFullscreen.value = currentlyFullscreen;
+
+    if (currentlyFullscreen) {
+        hasEnteredFullscreen.value = true;
+        return;
+    }
+
+    if (hasEnteredFullscreen.value && !submitting.value) {
+        hasEnteredFullscreen.value = false;
+        sendMonitoringEvent('fullscreen_exit');
+    }
+}
+
+async function toggleFullscreen() {
+    try {
+        if (!document.fullscreenElement) {
+            if (!document.documentElement.requestFullscreen) {
+                alert('Trình duyệt không hỗ trợ chế độ toàn màn hình.');
+                return;
+            }
+
+            await document.documentElement.requestFullscreen();
+        } else {
+            await document.exitFullscreen();
+        }
+    } catch (error) {
+        console.warn('Không thể thay đổi chế độ toàn màn hình:', error);
+    }
+}
+
+// ==================== LOCAL STORAGE ====================
+
+function readLocalDrafts() {
+    try {
+        const drafts = JSON.parse(
+            localStorage.getItem(draftStorageKey) || '{}',
+        );
+
+        if (
+            !drafts ||
+            typeof drafts !== 'object' ||
+            Array.isArray(drafts)
+        ) {
+            return {};
+        }
+
+        return drafts;
+    } catch {
+        return {};
+    }
+}
+
+function writeLocalDraft(questionId) {
+    try {
+        const drafts = readLocalDrafts();
+
+        drafts[questionId] = [...getSelected(questionId)];
+
+        localStorage.setItem(
+            draftStorageKey,
+            JSON.stringify(drafts),
+        );
+
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+function removeLocalDraftIfUnchanged(questionId, savedOptionIds) {
+    try {
+        const drafts = readLocalDrafts();
+        const draft = drafts[questionId];
+
+        if (!Array.isArray(draft)) return;
+
+        const unchanged =
+            JSON.stringify(normalizeOptionIds(draft)) ===
+            JSON.stringify(normalizeOptionIds(savedOptionIds));
+
+        if (!unchanged) return;
+
+        delete drafts[questionId];
+
+        if (Object.keys(drafts).length === 0) {
+            localStorage.removeItem(draftStorageKey);
+        } else {
+            localStorage.setItem(
+                draftStorageKey,
+                JSON.stringify(drafts),
+            );
+        }
+    } catch {
+        // Bỏ qua lỗi localStorage.
+    }
+}
+
+function clearLocalDrafts() {
+    try {
+        localStorage.removeItem(draftStorageKey);
+    } catch {
+        // Bỏ qua lỗi localStorage.
+    }
+}
+
+// ==================== TỰ ĐỘNG LƯU ĐÁP ÁN ====================
+
 function scheduleSave(questionId) {
     if (submitting.value) return;
 
@@ -109,13 +307,10 @@ function scheduleSave(questionId) {
 
     saveTimers[questionId] = setTimeout(() => {
         delete saveTimers[questionId];
-
         persistAnswer(questionId);
     }, 350);
 }
 
-// Gửi đáp án lên máy chủ.
-// force = true cho phép lưu trong quá trình chuẩn bị nộp bài.
 async function persistAnswer(questionId, force = false) {
     if (submitting.value && !force) {
         return false;
@@ -125,7 +320,6 @@ async function persistAnswer(questionId, force = false) {
 
     saveStatuses.value[questionId] = 'saving';
 
-    // Đảm bảo các yêu cầu lưu cùng câu hỏi chạy tuần tự.
     const previousRequest =
         saveQueues[questionId] ?? Promise.resolve();
 
@@ -133,13 +327,13 @@ async function persistAnswer(questionId, force = false) {
         .catch(() => {})
         .then(() => {
             return axios.post(
-                route(
-                    'student.attempts.answers.store',
-                    props.attempt.id,
-                ),
+                route('student.attempts.answers.store', props.attempt.id),
                 {
                     question_id: questionId,
                     selected_option_ids: selectedOptionIds,
+                },
+                {
+                    timeout: 8000,
                 },
             );
         });
@@ -152,14 +346,17 @@ async function persistAnswer(questionId, force = false) {
         const current = getSelected(questionId);
 
         const unchanged =
-            JSON.stringify([...current].sort((a, b) => a - b)) ===
-            JSON.stringify(
-                [...selectedOptionIds].sort((a, b) => a - b),
-            );
+            JSON.stringify(normalizeOptionIds(current)) ===
+            JSON.stringify(normalizeOptionIds(selectedOptionIds));
 
         if (unchanged) {
             saveStatuses.value[questionId] = 'saved';
             saveError.value = '';
+
+            removeLocalDraftIfUnchanged(
+                questionId,
+                selectedOptionIds,
+            );
         }
 
         return true;
@@ -167,10 +364,8 @@ async function persistAnswer(questionId, force = false) {
         const current = getSelected(questionId);
 
         const unchanged =
-            JSON.stringify([...current].sort((a, b) => a - b)) ===
-            JSON.stringify(
-                [...selectedOptionIds].sort((a, b) => a - b),
-            );
+            JSON.stringify(normalizeOptionIds(current)) ===
+            JSON.stringify(normalizeOptionIds(selectedOptionIds));
 
         if (unchanged) {
             saveStatuses.value[questionId] = 'error';
@@ -184,7 +379,8 @@ async function persistAnswer(questionId, force = false) {
     }
 }
 
-// Chọn hoặc bỏ chọn đáp án.
+// ==================== CHỌN ĐÁP ÁN ====================
+
 function chooseOption(question, optionId) {
     if (submitting.value) return;
 
@@ -192,10 +388,14 @@ function chooseOption(question, optionId) {
 
     if (question.type === 'single_choice') {
         selectedAnswers.value[question.id] =
-            current.includes(optionId) ? [] : [optionId];
-    } else if (current.includes(optionId)) {
+            current.some((id) => String(id) === String(optionId))
+                ? []
+                : [optionId];
+    } else if (
+        current.some((id) => String(id) === String(optionId))
+    ) {
         selectedAnswers.value[question.id] = current.filter(
-            (id) => id !== optionId,
+            (id) => String(id) !== String(optionId),
         );
     } else {
         selectedAnswers.value[question.id] = [
@@ -204,10 +404,18 @@ function chooseOption(question, optionId) {
         ];
     }
 
+    const localSaved = writeLocalDraft(question.id);
+
     scheduleSave(question.id);
+
+    if (!localSaved) {
+        saveError.value =
+            'Không thể lưu bản nháp trên trình duyệt. Vui lòng kiểm tra thiết bị.';
+    }
 }
 
-// Đánh dấu câu hỏi cần xem lại.
+// ==================== ĐÁNH DẤU VÀ ĐIỀU HƯỚNG ====================
+
 function toggleMark(questionId) {
     if (markedQuestions.value.includes(questionId)) {
         markedQuestions.value = markedQuestions.value.filter(
@@ -218,17 +426,14 @@ function toggleMark(questionId) {
     }
 }
 
-// Chuyển đến câu hỏi khác.
 function goToQuestion(index) {
-    if (
-        index >= 0 &&
-        index < props.questions.length
-    ) {
+    if (index >= 0 && index < props.questions.length) {
         currentIndex.value = index;
     }
 }
 
-// Khôi phục đáp án đã lưu từ máy chủ.
+// ==================== KHÔI PHỤC ĐÁP ÁN ====================
+
 function initializeAnswers() {
     props.answers.forEach((answer) => {
         selectedAnswers.value[answer.question_id] =
@@ -242,10 +447,49 @@ function initializeAnswers() {
             selectedAnswers.value[question.id] = [];
         }
     });
+
+    const drafts = readLocalDrafts();
+
+    props.questions.forEach((question) => {
+        const questionId = question.id;
+        const draft = drafts[questionId];
+
+        if (!Array.isArray(draft)) return;
+
+        const validOptions = new Map(
+            (question.options ?? []).map((option) => [
+                String(option.id),
+                option.id,
+            ]),
+        );
+
+        const restoredAnswers = draft
+            .filter((id) => validOptions.has(String(id)))
+            .map((id) => validOptions.get(String(id)));
+
+        const serverAnswers =
+            selectedAnswers.value[questionId] ?? [];
+
+        const draftIsDifferent =
+            JSON.stringify(normalizeOptionIds(restoredAnswers)) !==
+            JSON.stringify(normalizeOptionIds(serverAnswers));
+
+        if (draftIsDifferent) {
+            selectedAnswers.value[questionId] = restoredAnswers;
+            saveStatuses.value[questionId] = 'pending';
+
+            scheduleSave(questionId);
+        } else {
+            removeLocalDraftIfUnchanged(
+                questionId,
+                restoredAnswers,
+            );
+        }
+    });
 }
 
-// Hủy timer và lưu tất cả đáp án đang chờ.
-// Hàm này phải chạy được ngay cả khi submitting = true.
+// ==================== ĐỒNG BỘ TRƯỚC KHI NỘP ====================
+
 async function flushPendingSaves() {
     const tasks = [];
 
@@ -286,8 +530,11 @@ async function flushPendingSaves() {
     return results.every((result) => result === true);
 }
 
-// Đồng bộ đồng hồ dựa trên thời gian máy chủ.
+// ==================== ĐỒNG HỒ ĐẾM NGƯỢC ====================
+
 function updateCountdown() {
+    if (submitting.value || autoSubmitSucceeded.value) return;
+
     const expiresAt = new Date(
         props.attempt.expires_at,
     ).getTime();
@@ -295,6 +542,14 @@ function updateCountdown() {
     const serverNow = new Date(
         props.attempt.server_now,
     ).getTime();
+
+    if (
+        !Number.isFinite(expiresAt) ||
+        !Number.isFinite(serverNow)
+    ) {
+        remainingSeconds.value = 0;
+        return;
+    }
 
     const clientNow = Date.now();
 
@@ -308,20 +563,21 @@ function updateCountdown() {
         ),
     );
 
-    // Hết giờ thì tự động nộp bài.
-    if (
-        remainingSeconds.value <= 0 &&
-        !submitting.value
-    ) {
-        submitExam(true);
+    if (remainingSeconds.value <= 0) {
+        autoSubmitReason = 'time_expired';
+        autoSubmitRequested.value = true;
+
+        submitExam(true, 'time_expired');
     }
 }
 
-// Nộp bài.
-// autoSubmit = true: tự động nộp khi hết giờ.
-// autoSubmit = false: sinh viên chủ động xác nhận nộp.
-async function submitExam(autoSubmit = false) {
-    if (submitting.value) return;
+// ==================== NỘP BÀI ====================
+
+async function submitExam(
+    autoSubmit = false,
+    submissionReason = 'manual',
+) {
+    if (submitting.value || autoSubmitSucceeded.value) return;
 
     if (
         !autoSubmit &&
@@ -331,14 +587,18 @@ async function submitExam(autoSubmit = false) {
         return;
     }
 
-    // Khóa thao tác chọn đáp án trong khi đồng bộ.
     submitting.value = true;
     saveError.value = '';
 
-    // Chờ các đáp án đang chờ được lưu lên máy chủ.
+    Object.keys(saveTimers).forEach((questionId) => {
+        clearTimeout(saveTimers[questionId]);
+        delete saveTimers[questionId];
+    });
+
     const allSaved = await flushPendingSaves();
 
-    // Nộp chủ động: không tiếp tục nếu còn đáp án lưu thất bại.
+    // Nộp chủ động: yêu cầu lưu đáp án thành công trước.
+    // Tự động nộp: vẫn gửi yêu cầu nộp để không kéo dài lượt thi.
     if (!allSaved && !autoSubmit) {
         submitting.value = false;
 
@@ -348,28 +608,63 @@ async function submitExam(autoSubmit = false) {
         return;
     }
 
-    // Hết giờ vẫn phải gửi yêu cầu nộp bài.
     router.post(
-        route(
-            'student.attempts.submit',
-            props.attempt.id,
-        ),
-        {},
+        route('student.attempts.submit', props.attempt.id),
+        {
+            submission_reason: submissionReason,
+        },
         {
             preserveScroll: true,
+
+            onSuccess: () => {
+                autoSubmitSucceeded.value = true;
+                autoSubmitRequested.value = false;
+                autoSubmitRetrying.value = false;
+
+                clearLocalDrafts();
+            },
+
+            onError: (errors) => {
+                console.error('Lỗi nộp bài:', errors);
+
+                saveError.value =
+                    'Không thể nộp bài lên máy chủ. Đáp án nháp vẫn được giữ trên trình duyệt. Vui lòng kiểm tra mạng.';
+            },
 
             onFinish: () => {
                 submitting.value = false;
                 showSubmitConfirm.value = false;
+
+                // Giữ lý do để gửi lại đúng loại tự động nộp.
+                if (!autoSubmitSucceeded.value && autoSubmit) {
+                    autoSubmitRequested.value = true;
+                    autoSubmitReason = submissionReason;
+                }
+
+                autoSubmitRetrying.value = false;
             },
         },
     );
 }
 
+// ==================== LIFECYCLE ====================
+
 onMounted(() => {
     initializeAnswers();
 
     initialClientTime = Date.now();
+
+    document.addEventListener(
+        'visibilitychange',
+        handleVisibilityChange,
+    );
+
+    document.addEventListener(
+        'fullscreenchange',
+        handleFullscreenChange,
+    );
+
+    isFullscreen.value = Boolean(document.fullscreenElement);
 
     updateCountdown();
 
@@ -387,6 +682,16 @@ onBeforeUnmount(() => {
     Object.values(saveTimers).forEach((timer) => {
         clearTimeout(timer);
     });
+
+    document.removeEventListener(
+        'visibilitychange',
+        handleVisibilityChange,
+    );
+
+    document.removeEventListener(
+        'fullscreenchange',
+        handleFullscreenChange,
+    );
 });
 </script>
 
@@ -424,22 +729,37 @@ onBeforeUnmount(() => {
                         </p>
                     </div>
 
-                    <div class="flex items-center gap-3 rounded-2xl bg-sky-50 px-5 py-3">
-                        <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-100 text-xl">
-                            ⏱️
-                        </div>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <button
+                            type="button"
+                            @click="toggleFullscreen"
+                            :disabled="submitting"
+                            class="rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm font-bold text-violet-700 transition hover:bg-violet-100 disabled:opacity-50"
+                        >
+                            {{
+                                isFullscreen
+                                    ? 'Thoát toàn màn hình'
+                                    : 'Bật toàn màn hình'
+                            }}
+                        </button>
 
-                        <div>
-                            <p class="text-xs font-semibold text-slate-500">
-                                Thời gian còn lại
-                            </p>
+                        <div class="flex items-center gap-3 rounded-2xl bg-sky-50 px-5 py-3">
+                            <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-100 text-xl">
+                                ⏱️
+                            </div>
 
-                            <p
-                                class="text-2xl font-black tabular-nums"
-                                :class="timerIsLow ? 'text-red-600' : 'text-sky-700'"
-                            >
-                                {{ formattedTime }}
-                            </p>
+                            <div>
+                                <p class="text-xs font-semibold text-slate-500">
+                                    Thời gian còn lại
+                                </p>
+
+                                <p
+                                    class="text-2xl font-black tabular-nums"
+                                    :class="timerIsLow ? 'text-red-600' : 'text-sky-700'"
+                                >
+                                    {{ formattedTime }}
+                                </p>
+                            </div>
                         </div>
                     </div>
                 </div>

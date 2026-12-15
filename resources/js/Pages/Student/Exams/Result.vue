@@ -36,6 +36,44 @@ const performanceMessage = computed(() => {
     return 'Đừng nản lòng, hãy ôn tập và thử lại nhé!';
 });
 
+const submissionReason = computed(() => {
+    switch (props.attempt.submission_reason) {
+        case 'tab_hidden':
+            return {
+                label: 'Tự động nộp do rời tab thi',
+                description: 'Hệ thống ghi nhận trình duyệt đã chuyển khỏi tab thi và tự động kết thúc lượt thi.',
+                class: 'border-amber-200 bg-amber-50 text-amber-800',
+                icon: '⚠️',
+            };
+
+        case 'time_expired':
+            return {
+                label: 'Tự động nộp do hết giờ',
+                description: 'Thời gian làm bài đã kết thúc. Hệ thống tự động nộp và chấm điểm bài thi.',
+                class: 'border-orange-200 bg-orange-50 text-orange-800',
+                icon: '⏰',
+            };
+
+        case 'manual':
+            return {
+                label: 'Sinh viên chủ động nộp bài',
+                description: 'Bạn đã chủ động hoàn thành và nộp bài thi.',
+                class: 'border-emerald-200 bg-emerald-50 text-emerald-800',
+                icon: '✓',
+            };
+
+        default:
+            return {
+                label: props.attempt.status === 'expired'
+                    ? 'Lượt thi đã hết giờ'
+                    : 'Lượt thi đã kết thúc',
+                description: 'Không có thông tin chi tiết về lý do kết thúc lượt thi.',
+                class: 'border-slate-200 bg-slate-50 text-slate-700',
+                icon: 'ℹ️',
+            };
+    }
+});
+
 const formatDate = (value) => {
     if (!value) return 'Không có dữ liệu';
 
@@ -212,6 +250,28 @@ const getOptionClass = (question, option) => {
                             <span class="text-right text-sm font-bold text-slate-800">
                                 {{ formatDate(attempt.submitted_at) }}
                             </span>
+                        </div>
+                    </div>
+
+                    <!-- Lý do kết thúc lượt thi -->
+                    <div
+                        class="mt-5 rounded-2xl border p-4"
+                        :class="submissionReason.class"
+                    >
+                        <div class="flex items-start gap-3">
+                            <span class="text-xl">
+                                {{ submissionReason.icon }}
+                            </span>
+
+                            <div>
+                                <p class="text-sm font-extrabold">
+                                    {{ submissionReason.label }}
+                                </p>
+
+                                <p class="mt-1 text-xs leading-5 opacity-90">
+                                    {{ submissionReason.description }}
+                                </p>
+                            </div>
                         </div>
                     </div>
                 </div>

@@ -10,6 +10,7 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Teacher\ChapterController;
 use App\Http\Controllers\Teacher\ExamController;
 use App\Http\Controllers\Teacher\ExamStatisticController;
+use App\Http\Controllers\Teacher\ExamMonitoringController;
 use App\Http\Controllers\Teacher\MajorRegistrationController;
 use App\Http\Controllers\Teacher\QuestionController;
 use App\Http\Controllers\Teacher\QuestionImportController;
@@ -80,7 +81,6 @@ Route::middleware(['auth', 'verified', 'role:admin'])
             return Inertia::render('Admin/Dashboard');
         })->name('dashboard');
 
-        // Quản lý người dùng
         Route::resource('users', UserController::class)
             ->except(['create', 'edit', 'show']);
 
@@ -94,15 +94,12 @@ Route::middleware(['auth', 'verified', 'role:admin'])
             [UserController::class, 'rejectTeacher']
         )->name('users.reject');
 
-        // Quản lý môn học
         Route::resource('subjects', SubjectController::class)
             ->except(['create', 'edit', 'show']);
 
-        // Quản lý chuyên ngành
         Route::resource('majors', MajorController::class)
             ->except(['create', 'edit', 'show']);
 
-        // Duyệt đăng ký chuyên ngành và môn học
         Route::get(
             '/teacher-registrations',
             [TeacherRegistrationController::class, 'index']
@@ -142,9 +139,7 @@ Route::middleware(['auth', 'verified', 'role:teacher'])
             return Inertia::render('Teacher/Dashboard');
         })->name('dashboard');
 
-        // ----------------------------------
-        // ĐĂNG KÝ CHUYÊN NGÀNH VÀ MÔN HỌC
-        // ----------------------------------
+        // Đăng ký chuyên ngành và môn học
 
         Route::get(
             '/major-registration',
@@ -161,18 +156,13 @@ Route::middleware(['auth', 'verified', 'role:teacher'])
             [MajorRegistrationController::class, 'storeSubject']
         )->name('major-registration.subjects.store');
 
-        // ----------------------------------
-        // QUẢN LÝ CHƯƠNG
-        // ----------------------------------
+        // Quản lý chương
 
         Route::resource('chapters', ChapterController::class)
             ->except(['create', 'edit', 'show']);
 
-        // ----------------------------------
-        // QUẢN LÝ ĐỀ THI
-        // ----------------------------------
+        // Quản lý đề thi
 
-        // Xem thống kê kết quả và phân tích câu hỏi
         Route::get(
             '/exams/{exam}/statistics',
             [ExamStatisticController::class, 'index']
@@ -180,7 +170,6 @@ Route::middleware(['auth', 'verified', 'role:teacher'])
             ->whereNumber('exam')
             ->name('exams.statistics');
 
-        // Xuất báo cáo thống kê đề thi ra Excel
         Route::get(
             '/exams/{exam}/statistics/export',
             [ExamStatisticController::class, 'export']
@@ -188,18 +177,22 @@ Route::middleware(['auth', 'verified', 'role:teacher'])
             ->whereNumber('exam')
             ->name('exams.statistics.export');
 
-        // CRUD đề thi
+        // Giám sát lượt thi
+        Route::get(
+            '/exams/{exam}/monitoring',
+            [ExamMonitoringController::class, 'index']
+        )
+            ->whereNumber('exam')
+            ->name('exams.monitoring');
+
         Route::resource('exams', ExamController::class);
 
-        // Xuất bản, đóng hoặc mở lại đề thi
         Route::patch(
             '/exams/{id}/status',
             [ExamController::class, 'updateStatus']
         )->name('exams.status');
 
-        // ----------------------------------
-        // IMPORT CÂU HỎI EXCEL VÀ WORD
-        // ----------------------------------
+        // Import câu hỏi Excel và Word
 
         Route::get(
             '/questions/import',
@@ -231,9 +224,7 @@ Route::middleware(['auth', 'verified', 'role:teacher'])
             [QuestionImportController::class, 'confirm']
         )->name('questions.import.confirm');
 
-        // ----------------------------------
-        // NGÂN HÀNG CÂU HỎI
-        // ----------------------------------
+        // Ngân hàng câu hỏi
 
         Route::resource('questions', QuestionController::class)
             ->except(['show']);
@@ -248,24 +239,20 @@ Route::middleware(['auth', 'verified', 'role:student'])
     ->name('student.')
     ->group(function () {
 
-        // Dashboard sinh viên
         Route::get('/', function () {
             return Inertia::render('Student/Dashboard');
         })->name('dashboard');
 
-        // Danh sách đề thi đã xuất bản
         Route::get(
             '/exams',
             [StudentExamController::class, 'index']
         )->name('exams.index');
 
-        // Lịch sử thi
         Route::get(
             '/history',
             [StudentExamController::class, 'history']
         )->name('history');
 
-        // Chi tiết đề thi
         Route::get(
             '/exams/{id}',
             [StudentExamController::class, 'show']
@@ -273,7 +260,6 @@ Route::middleware(['auth', 'verified', 'role:student'])
             ->whereNumber('id')
             ->name('exams.show');
 
-        // Bắt đầu làm bài
         Route::post(
             '/exams/{id}/start',
             [StudentExamController::class, 'start']
@@ -281,7 +267,6 @@ Route::middleware(['auth', 'verified', 'role:student'])
             ->whereNumber('id')
             ->name('exams.start');
 
-        // Trang làm bài thi
         Route::get(
             '/attempts/{attempt}',
             [StudentExamController::class, 'attempt']
@@ -289,7 +274,6 @@ Route::middleware(['auth', 'verified', 'role:student'])
             ->whereNumber('attempt')
             ->name('attempts.show');
 
-        // Trang xem kết quả
         Route::get(
             '/attempts/{attempt}/result',
             [StudentExamController::class, 'result']
@@ -297,7 +281,15 @@ Route::middleware(['auth', 'verified', 'role:student'])
             ->whereNumber('attempt')
             ->name('attempts.result');
 
-        // Lưu đáp án
+        // Ghi nhận sự kiện giám sát trong lượt thi
+        Route::post(
+            '/attempts/{attempt}/events',
+            [StudentExamController::class, 'storeEvent']
+        )
+            ->whereNumber('attempt')
+            ->middleware('throttle:60,1')
+            ->name('attempts.events.store');
+
         Route::post(
             '/attempts/{attempt}/answers',
             [StudentExamController::class, 'saveAnswer']
@@ -305,7 +297,6 @@ Route::middleware(['auth', 'verified', 'role:student'])
             ->whereNumber('attempt')
             ->name('attempts.answers.store');
 
-        // Nộp bài và chấm điểm
         Route::post(
             '/attempts/{attempt}/submit',
             [StudentExamController::class, 'submit']

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Exam;
 use App\Models\ExamAttempt;
 use App\Models\ExamAttemptAnswer;
+use App\Models\ExamAttemptEvent;
 use App\Models\ExamQuestion;
 use App\Models\ExamVariantQuestion;
 use Illuminate\Http\Request;
@@ -18,9 +19,6 @@ class ExamController extends Controller
 {
     /**
      * Danh sách đề thi đã xuất bản dành cho sinh viên.
-     *
-     * Đề thủ công: đếm câu hỏi trong exam_questions.
-     * Đề ma trận: đếm câu hỏi của mã đề đầu tiên.
      */
     public function index(Request $request)
     {
@@ -49,7 +47,6 @@ class ExamController extends Controller
                 );
             }
 
-            // Không cần gửi toàn bộ mã đề xuống trang danh sách.
             $exam->unsetRelation('variants');
 
             return $exam;
@@ -61,7 +58,7 @@ class ExamController extends Controller
     }
 
     /**
-     * Lịch sử các lần thi của sinh viên đang đăng nhập.
+     * Lịch sử các lần thi của sinh viên.
      */
     public function history(Request $request)
     {
@@ -96,6 +93,7 @@ class ExamController extends Controller
                 return [
                     'id' => $attempt->id,
                     'status' => $attempt->status,
+                    'submission_reason' => $attempt->submission_reason,
                     'score' => (float) $attempt->score,
                     'started_at' => $attempt->started_at?->toIso8601String(),
                     'submitted_at' => $attempt->submitted_at?->toIso8601String(),
@@ -132,7 +130,7 @@ class ExamController extends Controller
     }
 
     /**
-     * Chi tiết đề thi dành cho sinh viên.
+     * Chi tiết đề thi.
      */
     public function show($id)
     {
@@ -149,10 +147,8 @@ class ExamController extends Controller
             ->where('status', 'published')
             ->findOrFail($id);
 
-        // Mặc định là số câu của đề thi thủ công.
         $questionsCount = (int) $exam->questions_count;
 
-        // Đề ma trận: lấy số câu của một mã đề.
         if ($exam->variants->isNotEmpty()) {
             $questionsCount = (int) $exam->variants
                 ->first()
@@ -176,10 +172,6 @@ class ExamController extends Controller
 
     /**
      * Bắt đầu làm bài thi.
-     *
-     * Nếu đề có nhiều mã đề, hệ thống chọn ngẫu nhiên một mã đề.
-     * Mã đề được lưu vào lượt thi để đảm bảo sinh viên tải lại trang
-     * hoặc mất kết nối vẫn tiếp tục đúng mã đề ban đầu.
      */
     public function start($id)
     {
@@ -205,7 +197,6 @@ class ExamController extends Controller
                 abort(422, 'Đề thi hiện chưa có câu hỏi.');
             }
 
-            // Kiểm tra lượt thi đang làm dở.
             $existingAttempt = ExamAttempt::query()
                 ->where('exam_id', $exam->id)
                 ->where('user_id', Auth::id())
@@ -219,13 +210,11 @@ class ExamController extends Controller
                     return $existingAttempt;
                 }
 
-                // Tự động chốt lượt thi đã hết giờ.
                 $this->finalizeAttempt($existingAttempt->id, true);
             }
 
             $startedAt = now();
 
-            // Chọn ngẫu nhiên mã đề cho lượt thi mới.
             $variant = $variants->isNotEmpty()
                 ? $variants->random()
                 : null;
@@ -271,7 +260,6 @@ class ExamController extends Controller
             );
         }
 
-        // Nếu đã hết giờ thì tự động nộp và chấm điểm.
         if ($examAttempt->expires_at->isPast()) {
             $this->finalizeAttempt($examAttempt->id, true);
 
@@ -287,7 +275,6 @@ class ExamController extends Controller
                 $question = $entry['question'];
                 $optionOrders = $entry['option_orders'];
 
-                // Ưu tiên thứ tự phương án đã lưu riêng cho mã đề.
                 if ($optionOrders->isNotEmpty()) {
                     $options = $optionOrders
                         ->map(fn ($item) => $item->questionOption)
@@ -301,7 +288,6 @@ class ExamController extends Controller
                         })
                         ->values();
                 } else {
-                    // Tương thích với đề cũ hoặc dữ liệu chưa có thứ tự phương án.
                     $options = $question->options
                         ->sortBy('position')
                         ->map(function ($option) {
@@ -324,7 +310,6 @@ class ExamController extends Controller
             })
             ->values();
 
-        // Khôi phục đáp án đã lưu khi sinh viên tải lại trang.
         $answers = $examAttempt->answers
             ->map(function ($answer) {
                 return [
@@ -400,7 +385,6 @@ class ExamController extends Controller
 
             $questionId = (int) $validated['question_id'];
 
-            // Kiểm tra câu hỏi thuộc đúng mã đề của lượt thi.
             if ($examAttempt->variant_id) {
                 $variantQuestion = ExamVariantQuestion::query()
                     ->with('question')
@@ -410,7 +394,6 @@ class ExamController extends Controller
 
                 $question = $variantQuestion?->question;
             } else {
-                // Tương thích với lượt thi cũ không có mã đề.
                 $examQuestion = ExamQuestion::query()
                     ->with('question')
                     ->where('exam_id', $examAttempt->exam_id)
@@ -431,7 +414,6 @@ class ExamController extends Controller
                 $validated['selected_option_ids']
             );
 
-            // Kiểm tra tất cả phương án được chọn thuộc câu hỏi.
             $validOptionCount = DB::table('question_options')
                 ->where('question_id', $questionId)
                 ->whereIn('id', $selectedIds)
@@ -443,7 +425,6 @@ class ExamController extends Controller
                 ]);
             }
 
-            // Câu hỏi một lựa chọn chỉ được chọn tối đa một phương án.
             if (
                 $question->type === 'single_choice'
                 && count($selectedIds) > 1
@@ -470,11 +451,85 @@ class ExamController extends Controller
     }
 
     /**
+     * Ghi nhận sự kiện trong quá trình sinh viên làm bài.
+     *
+     * Các loại sự kiện được chấp nhận:
+     * - tab_hidden
+     * - tab_visible
+     * - fullscreen_exit
+     */
+    public function storeEvent(Request $request, $attempt)
+    {
+        $validated = $request->validate([
+            'event_type' => [
+                'required',
+                'string',
+                'in:tab_hidden,tab_visible,fullscreen_exit',
+            ],
+        ]);
+
+        $event = DB::transaction(function () use ($validated, $attempt) {
+            $examAttempt = ExamAttempt::query()
+                ->where('user_id', Auth::id())
+                ->lockForUpdate()
+                ->findOrFail($attempt);
+
+            if ($examAttempt->status !== 'in_progress') {
+                return false;
+            }
+
+            if ($examAttempt->expires_at->isPast()) {
+                return false;
+            }
+
+            return ExamAttemptEvent::create([
+                'exam_attempt_id' => $examAttempt->id,
+                'event_type' => $validated['event_type'],
+                'occurred_at' => now(),
+                'metadata' => null,
+            ]);
+        });
+
+        if (!$event) {
+            return response()->json([
+                'message' => 'Lượt thi đã kết thúc hoặc hết thời gian.',
+            ], 422);
+        }
+
+        return response()->json([
+            'message' => 'Đã ghi nhận sự kiện.',
+            'event' => [
+                'id' => $event->id,
+                'event_type' => $event->event_type,
+                'occurred_at' => $event->occurred_at->toIso8601String(),
+            ],
+        ]);
+    }
+
+    /**
      * Nộp bài và chuyển đến trang kết quả.
      */
-    public function submit($attempt)
+    public function submit(Request $request, $attempt)
     {
-        $result = $this->finalizeAttempt($attempt);
+        $validated = $request->validate([
+            'submission_reason' => [
+                'required',
+                'string',
+                'in:manual,tab_hidden,time_expired',
+            ],
+        ]);
+
+        // Chỉ tiếp nhận tín hiệu rời tab từ trình duyệt.
+        // Việc hết giờ sẽ do máy chủ tự xác định.
+        $requestedReason = $validated['submission_reason'] === 'tab_hidden'
+            ? 'tab_hidden'
+            : null;
+
+        $result = $this->finalizeAttempt(
+            $attempt,
+            false,
+            $requestedReason
+        );
 
         return redirect()
             ->route('student.attempts.result', $attempt)
@@ -498,7 +553,6 @@ class ExamController extends Controller
             ->where('user_id', Auth::id())
             ->findOrFail($attempt);
 
-        // Không cho xem đáp án khi bài thi vẫn đang diễn ra.
         if ($examAttempt->status === 'in_progress') {
             if ($examAttempt->expires_at->isPast()) {
                 $this->finalizeAttempt($examAttempt->id, true);
@@ -515,7 +569,6 @@ class ExamController extends Controller
             );
         }
 
-        // Chỉ chấp nhận lượt thi đã nộp hoặc hết giờ.
         abort_unless(
             in_array($examAttempt->status, ['submitted', 'expired']),
             404
@@ -619,6 +672,7 @@ class ExamController extends Controller
             'attempt' => [
                 'id' => $examAttempt->id,
                 'status' => $examAttempt->status,
+                'submission_reason' => $examAttempt->submission_reason,
                 'score' => $score,
                 'variant_code' => $examAttempt->variant?->code,
                 'started_at' => $examAttempt->started_at->toIso8601String(),
@@ -650,9 +704,7 @@ class ExamController extends Controller
     }
 
     /**
-     * Lấy danh sách câu hỏi theo đúng thứ tự của mã đề.
-     *
-     * Với lượt thi cũ không có variant_id, sử dụng exam_questions.
+     * Lấy danh sách câu hỏi theo đúng thứ tự mã đề.
      */
     private function getQuestionEntries(ExamAttempt $examAttempt)
     {
@@ -681,7 +733,6 @@ class ExamController extends Controller
             });
         }
 
-        // Dữ liệu tương thích với các lượt thi trước khi có mã đề.
         return $examAttempt->exam->examQuestions()
             ->with('question.options')
             ->orderBy('position')
@@ -698,16 +749,6 @@ class ExamController extends Controller
 
     /**
      * Tính điểm một câu hỏi.
-     *
-     * single_choice: đúng hoàn toàn mới được điểm.
-     * multiple_choice: cho điểm từng phần theo công thức:
-     *
-     * max(0, min(S, ((C - 0.5 * W) / N) * S))
-     *
-     * C: số đáp án đúng được chọn.
-     * W: số đáp án sai được chọn.
-     * N: tổng số đáp án đúng.
-     * S: điểm tối đa của câu hỏi.
      */
     private function calculateQuestionScore(
         $question,
@@ -776,20 +817,26 @@ class ExamController extends Controller
     /**
      * Chốt lượt thi và tính điểm.
      *
-     * $forceExpired = true: tự động nộp khi hết giờ.
+     * submission_reason:
+     * - manual: Sinh viên chủ động nộp bài.
+     * - tab_hidden: Trình duyệt gửi tín hiệu rời tab.
+     * - time_expired: Máy chủ xác định lượt thi đã hết giờ.
      */
-    private function finalizeAttempt($attemptId, $forceExpired = false)
-    {
+    private function finalizeAttempt(
+        $attemptId,
+        $forceExpired = false,
+        ?string $requestedReason = null
+    ) {
         return DB::transaction(function () use (
             $attemptId,
-            $forceExpired
+            $forceExpired,
+            $requestedReason
         ) {
             $examAttempt = ExamAttempt::query()
                 ->where('user_id', Auth::id())
                 ->lockForUpdate()
                 ->findOrFail($attemptId);
 
-            // Không chấm điểm lại nếu lượt thi đã kết thúc.
             if ($examAttempt->status !== 'in_progress') {
                 return [
                     'exam_id' => $examAttempt->exam_id,
@@ -797,8 +844,18 @@ class ExamController extends Controller
                 ];
             }
 
+            // Máy chủ tự xác định trạng thái hết giờ.
             $isExpired = $forceExpired
                 || $examAttempt->expires_at->isPast();
+
+            // Không tin giá trị time_expired do trình duyệt gửi lên.
+            $submissionReason = $isExpired
+                ? 'time_expired'
+                : (
+                    $requestedReason === 'tab_hidden'
+                        ? 'tab_hidden'
+                        : 'manual'
+                );
 
             $entries = $this->getQuestionEntries($examAttempt);
 
@@ -843,6 +900,7 @@ class ExamController extends Controller
 
             $examAttempt->update([
                 'status' => $isExpired ? 'expired' : 'submitted',
+                'submission_reason' => $submissionReason,
                 'submitted_at' => now(),
                 'score' => round($totalScore, 2),
             ]);
@@ -852,8 +910,13 @@ class ExamController extends Controller
                 'message' => $isExpired
                     ? 'Bài thi đã được tự động nộp và chấm điểm. Điểm của bạn: '
                         . number_format($totalScore, 2)
-                    : 'Nộp bài thành công. Điểm của bạn: '
-                        . number_format($totalScore, 2),
+                    : (
+                        $submissionReason === 'tab_hidden'
+                            ? 'Bài thi đã được tự động nộp do rời khỏi tab thi. Điểm của bạn: '
+                                . number_format($totalScore, 2)
+                            : 'Nộp bài thành công. Điểm của bạn: '
+                                . number_format($totalScore, 2)
+                    ),
             ];
         });
     }

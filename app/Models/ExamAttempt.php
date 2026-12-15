@@ -16,6 +16,7 @@ class ExamAttempt extends Model
         'expires_at',
         'submitted_at',
         'status',
+        'submission_reason',
         'score',
     ];
 
@@ -47,5 +48,13 @@ class ExamAttempt extends Model
             ExamAttemptAnswer::class,
             'exam_attempt_id'
         );
+    }
+
+    public function events(): HasMany
+    {
+        return $this->hasMany(
+            ExamAttemptEvent::class,
+            'exam_attempt_id'
+        )->orderBy('occurred_at');
     }
 }
