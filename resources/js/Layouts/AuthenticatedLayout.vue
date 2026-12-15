@@ -1,6 +1,6 @@
 ﻿
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, watch, onUnmounted } from 'vue';
 import { Link, usePage } from '@inertiajs/vue3';
 
 const page = usePage();
@@ -9,20 +9,62 @@ const showingNavigationDropdown = ref(false);
 const user = computed(() => page.props.auth?.user || {});
 const role = computed(() => user.value.role);
 
+const flashSuccess = computed(() => page.props.flash?.success || '');
+const flashError = computed(() => page.props.flash?.error || '');
+
+const visibleSuccess = ref('');
+const visibleError = ref('');
+let flashTimeout = null;
+
+const clearFlash = () => {
+    visibleSuccess.value = '';
+    visibleError.value = '';
+
+    if (flashTimeout) {
+        clearTimeout(flashTimeout);
+        flashTimeout = null;
+    }
+};
+
+const closeFlash = () => {
+    clearFlash();
+};
+
+watch(
+    [flashSuccess, flashError],
+    ([success, error]) => {
+        clearFlash();
+
+        visibleSuccess.value = success || '';
+        visibleError.value = error || '';
+
+        if (visibleSuccess.value || visibleError.value) {
+            flashTimeout = setTimeout(() => {
+                clearFlash();
+            }, 5000);
+        }
+    },
+    { immediate: true }
+);
+
+onUnmounted(() => {
+    if (flashTimeout) {
+        clearTimeout(flashTimeout);
+    }
+});
+
 const roleName = computed(() => ({
     admin: 'Quản trị viên',
     teacher: 'Giảng viên',
     student: 'Sinh viên',
 }[role.value] || 'Người dùng'));
 
-// Trang tổng quan theo vai trò
 const dashboardRoute = computed(() => {
     if (role.value === 'admin') return 'admin.dashboard';
     if (role.value === 'teacher') return 'teacher.dashboard';
     return 'student.dashboard';
 });
 
-// Danh sách menu theo vai trò
 const menuGroups = computed(() => {
     if (role.value === 'admin') {
         return [
@@ -249,8 +291,6 @@ const canVisit = (routeName) => route().has(routeName);
                     </div>
 
                     <div class="flex items-center gap-2 sm:gap-4">
-
-                        <!-- EduExam shortcut -->
                         <Link
                             :href="route(dashboardRoute)"
                             class="rounded-xl bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-500 transition hover:bg-blue-50 hover:text-blue-600 sm:px-4"
@@ -259,7 +299,6 @@ const canVisit = (routeName) => route().has(routeName);
                             ✨ EduExam
                         </Link>
 
-                        <!-- Notifications -->
                         <div class="relative">
                             <button
                                 type="button"
@@ -272,7 +311,6 @@ const canVisit = (routeName) => route().has(routeName);
 
                         <div class="hidden h-9 w-px bg-slate-100 sm:block"></div>
 
-                        <!-- User information -->
                         <div class="hidden items-center gap-2 sm:flex">
                             <div class="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-blue-300 to-purple-300 font-bold text-white shadow-sm">
                                 {{ user.name?.charAt(0)?.toUpperCase() || 'U' }}
@@ -288,7 +326,6 @@ const canVisit = (routeName) => route().has(routeName);
                             </div>
                         </div>
 
-                        <!-- Logout -->
                         <Link
                             :href="route('logout')"
                             method="post"
@@ -307,7 +344,6 @@ const canVisit = (routeName) => route().has(routeName);
                     v-if="showingNavigationDropdown"
                     class="border-b border-slate-100 bg-white px-4 py-4 shadow-lg lg:hidden"
                 >
-                    <!-- Logo mobile -->
                     <Link
                         :href="route(dashboardRoute)"
                         @click="showingNavigationDropdown = false"
@@ -339,7 +375,6 @@ const canVisit = (routeName) => route().has(routeName);
                         </Link>
                     </div>
 
-                    <!-- Logout mobile -->
                     <Link
                         :href="route('logout')"
                         method="post"
@@ -348,6 +383,52 @@ const canVisit = (routeName) => route().has(routeName);
                     >
                         ↪ Đăng xuất
                     </Link>
+                </div>
+
+                <!-- Flash messages -->
+                <div
+                    v-if="visibleSuccess || visibleError"
+                    class="space-y-3 px-4 pt-5 sm:px-8"
+                >
+                    <div
+                        v-if="visibleSuccess"
+                        role="alert"
+                        class="flex items-start justify-between gap-4 rounded-2xl border border-emerald-100 bg-emerald-50 px-5 py-4 text-sm text-emerald-700 shadow-sm"
+                    >
+                        <div class="flex items-start gap-3">
+                            <span class="text-lg">✓</span>
+                            <p class="font-semibold">{{ visibleSuccess }}</p>
+                        </div>
+
+                        <button
+                            type="button"
+                            @click="closeFlash"
+                            class="shrink-0 rounded-lg px-2 text-lg text-emerald-600 transition hover:bg-emerald-100"
+                            aria-label="Đóng thông báo thành công"
+                        >
+                            ×
+                        </button>
+                    </div>
+
+                    <div
+                        v-if="visibleError"
+                        role="alert"
+                        class="flex items-start justify-between gap-4 rounded-2xl border border-rose-100 bg-rose-50 px-5 py-4 text-sm text-rose-700 shadow-sm"
+                    >
+                        <div class="flex items-start gap-3">
+                            <span class="text-lg">!</span>
+                            <p class="font-semibold">{{ visibleError }}</p>
+                        </div>
+
+                        <button
+                            type="button"
+                            @click="closeFlash"
+                            class="shrink-0 rounded-lg px-2 text-lg text-rose-600 transition hover:bg-rose-100"
+                            aria-label="Đóng thông báo lỗi"
+                        >
+                            ×
+                        </button>
+                    </div>
                 </div>
 
                 <!-- Page heading -->
