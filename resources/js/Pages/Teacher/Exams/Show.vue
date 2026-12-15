@@ -111,6 +111,14 @@ const updateExamStatus = (exam) => {
                     </div>
 
                     <div class="flex flex-wrap gap-3">
+                        <!-- Theo dõi thi -->
+                        <Link
+                            :href="route('teacher.exams.monitoring', exam.id)"
+                            class="rounded-xl bg-teal-100 px-5 py-3 text-sm font-semibold text-teal-700 shadow-sm transition hover:bg-teal-200"
+                        >
+                            👁️ Theo dõi thi
+                        </Link>
+
                         <Link
                             v-if="!isMatrixExam(exam) && ['draft', 'closed'].includes(exam.status)"
                             :href="route('teacher.exams.edit', exam.id)"

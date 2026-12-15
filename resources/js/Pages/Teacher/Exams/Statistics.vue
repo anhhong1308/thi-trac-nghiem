@@ -78,14 +78,9 @@ const formatNullableNumber = (value, digits = 2) => {
 };
 
 // Định dạng ngày giờ.
+// Controller đã trả về chuỗi dd/mm/yyyy HH:mm:ss.
 const formatDateTime = (value) => {
-    if (!value) return '—';
-
-    const date = new Date(value);
-
-    if (Number.isNaN(date.getTime())) return '—';
-
-    return date.toLocaleString('vi-VN');
+    return value || '—';
 };
 
 // Định dạng thời gian làm bài.
@@ -795,4 +790,3 @@ const correctRate = (item) => {
         </div>
     </AuthenticatedLayout>
 </template>
-S

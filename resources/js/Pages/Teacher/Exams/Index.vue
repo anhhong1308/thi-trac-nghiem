@@ -426,6 +426,15 @@ const formatDate = (date) => {
                                                 📊 Thống kê
                                             </Link>
 
+                                            <!-- Theo dõi thi -->
+                                            <Link
+                                                v-if="Number(exam.attempts_count) > 0"
+                                                :href="route('teacher.exams.monitoring', exam.id)"
+                                                class="whitespace-nowrap rounded-lg bg-teal-100 px-3 py-2 text-sm font-semibold text-teal-700 transition hover:bg-teal-200"
+                                            >
+                                                👁️ Theo dõi thi
+                                            </Link>
+
                                             <!-- Sửa đề thi -->
                                             <Link
                                                 v-if="canEdit(exam)"
